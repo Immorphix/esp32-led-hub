@@ -1,0 +1,6 @@
+pyserial>=3.5
+pyaudio>=0.2.14
+vosk>=0.3.45
+pystray>=0.19.5
+Pillow>=10.0.0
+keyboard>=0.13.5
