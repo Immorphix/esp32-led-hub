@@ -1447,6 +1447,10 @@ class LEDHubGUI:
                             pass
                         self.last_port = device
                         self.last_baud = baud
+                        if not self.running:
+                            try: s.close()
+                            except: pass
+                            return None, None, None
                         self.root.after(0, self.update_port_ui,
                                         f"Порт: {device} @ {baud} бод", "#00ff00")
                         return device, baud, s
@@ -1457,6 +1461,8 @@ class LEDHubGUI:
                         s.close()
                     except Exception:
                         pass
+            if not self.running:
+                return None, None, None
             self.root.after(0, self.update_port_ui,
                             f"Проверен {device}: это не плата", "#ffaa00")
         return None, None, None
@@ -1507,6 +1513,8 @@ class LEDHubGUI:
                 pass
 
         time.sleep(0.2)
+        if not self.running:
+            return
         new_ser = None
         try:
             new_ser = serial.Serial(self.port, NEGOTIATED_BAUD,
@@ -1521,6 +1529,13 @@ class LEDHubGUI:
                     self.connected = True
                     self.baudrate = NEGOTIATED_BAUD
                     self.last_baud = NEGOTIATED_BAUD
+                if not self.running:
+                    try: new_ser.close()
+                    except: pass
+                    with self.lock:
+                        self.ser = None
+                        self.connected = False
+                    return
                 self.root.after(0, self.update_port_ui,
                                 f"Порт: {self.port} @ {NEGOTIATED_BAUD} бод", "#00ff00")
                 self.log(f"✅ Скорость повышена до {NEGOTIATED_BAUD} бод")
