@@ -220,14 +220,18 @@ class LEDHubGUI:
         self.cct_var = tk.DoubleVar(value=30)
         
         # === ПЕРЕМЕННЫЕ СЦЕНАРИЕВ ===
+        self.scn_motion_enabled = tk.BooleanVar(value=True)
         self.scn_motion_time = tk.IntVar(value=60)
+        self.scn_motion_target = tk.IntVar(value=0)  # 0=обе, 1=лента1, 2=лента2
         self.scn_s1_fade = tk.IntVar(value=5)
         self.scn_s1_color = (255, 0, 0)
         self.scn_s2_fade = tk.IntVar(value=10)
         self.scn_s2_color = (0, 0, 255)
         
+        self.scn_night_enabled = tk.BooleanVar(value=True)
         self.scn_night_start = tk.StringVar(value="23:00")
         self.scn_night_end = tk.StringVar(value="07:00")
+        self.scn_night_target = tk.IntVar(value=1)  # 0=обе, 1=лента1, 2=лента2
         self.scn_night_color = (255, 40, 0)
         self.scn_night_bright = tk.IntVar(value=5)
         
@@ -288,7 +292,9 @@ class LEDHubGUI:
                         scn = cfg['scenarios']
                         if 'motion' in scn and isinstance(scn['motion'], dict):
                             m = scn['motion']
+                            self.scn_motion_enabled.set(bool(m.get('enabled', True)))
                             self.scn_motion_time.set(m.get('total_time', 60))
+                            self.scn_motion_target.set(int(m.get('target', 0)))
                             self.scn_s1_fade.set(m.get('s1_fade', 5))
                             raw_s1 = m.get('s1_color', [255, 0, 0])
                             if isinstance(raw_s1, (list, tuple)) and len(raw_s1) == 3:
@@ -299,8 +305,10 @@ class LEDHubGUI:
                                 self.scn_s2_color = tuple(map(int, raw_s2))
                         if 'night' in scn and isinstance(scn['night'], dict):
                             n = scn['night']
+                            self.scn_night_enabled.set(bool(n.get('enabled', True)))
                             self.scn_night_start.set(n.get('start', "23:00"))
                             self.scn_night_end.set(n.get('end', "07:00"))
+                            self.scn_night_target.set(int(n.get('target', 1)))
                             raw_night = n.get('color', [255, 40, 0])
                             if isinstance(raw_night, (list, tuple)) and len(raw_night) == 3:
                                 self.scn_night_color = tuple(map(int, raw_night))
@@ -318,15 +326,19 @@ class LEDHubGUI:
                 'baud': self.last_baud,
                 'scenarios': {
                     'motion': {
+                        'enabled': bool(self.scn_motion_enabled.get()),
                         'total_time': self.scn_motion_time.get(),
+                        'target': int(self.scn_motion_target.get()),
                         's1_fade': self.scn_s1_fade.get(),
                         's1_color': list(self.scn_s1_color),
                         's2_fade': self.scn_s2_fade.get(),
                         's2_color': list(self.scn_s2_color)
                     },
                     'night': {
+                        'enabled': bool(self.scn_night_enabled.get()),
                         'start': self.scn_night_start.get(),
                         'end': self.scn_night_end.get(),
+                        'target': int(self.scn_night_target.get()),
                         'color': list(self.scn_night_color),
                         'bright': self.scn_night_bright.get()
                     }
@@ -452,37 +464,58 @@ class LEDHubGUI:
         self.tab_scenarios = ttk.Frame(self.notebook)
         self.notebook.add(self.tab_scenarios, text=" Настройка сценариев ")
         
-        motion_frame = ttk.LabelFrame(self.tab_scenarios, text=" Датчик движения (PIR) ", padding=10)
+        motion_frame = ttk.LabelFrame(self.tab_scenarios, text=" Датчик Движения (PIR) ", padding=10)
         motion_frame.pack(fill=tk.X, padx=10, pady=10)
-        
-        ttk.Label(motion_frame, text="Общее время сценария (сек):").grid(row=0, column=0, sticky=tk.W, pady=2)
-        ttk.Spinbox(motion_frame, from_=5, to=300, textvariable=self.scn_motion_time, width=5, command=self.save_config).grid(row=0, column=1, sticky=tk.W, pady=2)
-        
+
+        ttk.Checkbutton(motion_frame, text="Включить сценарий датчика движения", variable=self.scn_motion_enabled, command=self.save_config).grid(row=0, column=0, columnspan=2, sticky=tk.W, pady=(0, 6))
+
+        ttk.Label(motion_frame, text="Общее время работы (сек):").grid(row=1, column=0, sticky=tk.W, pady=2)
+        ttk.Spinbox(motion_frame, from_=5, to=300, textvariable=self.scn_motion_time, width=5, command=self.save_config).grid(row=1, column=1, sticky=tk.W, pady=2)
+
         self.lbl_motion_s1 = ttk.Label(motion_frame, text=f"Лента #1 ({self.strip_names[0]}):")
-        self.lbl_motion_s1.grid(row=1, column=0, columnspan=2, sticky=tk.W, pady=(10,2))
-        ttk.Label(motion_frame, text="  Время перехода в цвет (сек):").grid(row=2, column=0, sticky=tk.W, pady=2)
-        ttk.Spinbox(motion_frame, from_=1, to=60, textvariable=self.scn_s1_fade, width=5, command=self.save_config).grid(row=2, column=1, sticky=tk.W, pady=2)
-        
-        ttk.Label(motion_frame, text="  Целевой цвет:").grid(row=3, column=0, sticky=tk.W, pady=2)
+        self.lbl_motion_s1.grid(row=2, column=0, columnspan=2, sticky=tk.W, pady=(10,2))
+        self.lbl_s1_fade = ttk.Label(motion_frame, text="  Время на цел.цвет (сек):")
+        self.lbl_s1_fade.grid(row=3, column=0, sticky=tk.W, pady=2)
+        self.spn_s1_fade = ttk.Spinbox(motion_frame, from_=1, to=60, textvariable=self.scn_s1_fade, width=5, command=self.save_config)
+        self.spn_s1_fade.grid(row=3, column=1, sticky=tk.W, pady=2)
+
+        self.lbl_s1_color = ttk.Label(motion_frame, text="  Целевой цвет:")
+        self.lbl_s1_color.grid(row=4, column=0, sticky=tk.W, pady=2)
         self.btn_s1_color = tk.Button(motion_frame, text="Выбрать", command=lambda: self.pick_scn_color(1), width=10)
-        self.btn_s1_color.grid(row=3, column=1, sticky=tk.W, pady=2)
+        self.btn_s1_color.grid(row=4, column=1, sticky=tk.W, pady=2)
         self.update_scn_color_btn(self.btn_s1_color, self.scn_s1_color)
 
         self.lbl_motion_s2 = ttk.Label(motion_frame, text=f"Лента #2 ({self.strip_names[1]}):")
-        self.lbl_motion_s2.grid(row=4, column=0, columnspan=2, sticky=tk.W, pady=(10,2))
-        ttk.Label(motion_frame, text="  Время перехода в цвет (сек):").grid(row=5, column=0, sticky=tk.W, pady=2)
-        ttk.Spinbox(motion_frame, from_=1, to=60, textvariable=self.scn_s2_fade, width=5, command=self.save_config).grid(row=5, column=1, sticky=tk.W, pady=2)
-        
-        ttk.Label(motion_frame, text="  Целевой цвет:").grid(row=6, column=0, sticky=tk.W, pady=2)
+        self.lbl_motion_s2.grid(row=5, column=0, columnspan=2, sticky=tk.W, pady=(10,2))
+        self.lbl_s2_fade = ttk.Label(motion_frame, text="  Время на цел.цвет (сек):")
+        self.lbl_s2_fade.grid(row=6, column=0, sticky=tk.W, pady=2)
+        self.spn_s2_fade = ttk.Spinbox(motion_frame, from_=1, to=60, textvariable=self.scn_s2_fade, width=5, command=self.save_config)
+        self.spn_s2_fade.grid(row=6, column=1, sticky=tk.W, pady=2)
+
+        self.lbl_s2_color = ttk.Label(motion_frame, text="  Целевой цвет:")
+        self.lbl_s2_color.grid(row=7, column=0, sticky=tk.W, pady=2)
         self.btn_s2_color = tk.Button(motion_frame, text="Выбрать", command=lambda: self.pick_scn_color(2), width=10)
-        self.btn_s2_color.grid(row=6, column=1, sticky=tk.W, pady=2)
+        self.btn_s2_color.grid(row=7, column=1, sticky=tk.W, pady=2)
         self.update_scn_color_btn(self.btn_s2_color, self.scn_s2_color)
 
-        ttk.Button(motion_frame, text="🚶 ТЕСТ: Запустить сценарий движения", command=self.simulate_motion).grid(row=7, column=0, columnspan=2, pady=15, sticky="ew")
+        ttk.Label(motion_frame, text="Для ленты:").grid(row=8, column=0, sticky=tk.W, pady=2)
+        self.scn_motion_target_cb = ttk.Combobox(motion_frame, state="readonly", width=18,
+            values=["Обе ленты", "Лента #1", "Лента #2"])
+        self.scn_motion_target_cb.grid(row=8, column=1, sticky=tk.W, pady=2)
+        self.scn_motion_target_cb.bind("<<ComboboxSelected>>", self._on_motion_target_changed)
+        self._sync_motion_target_cb()
+
+        ttk.Button(motion_frame, text="▶ Тест: Имитировать датчик движения", command=self.simulate_motion).grid(row=9, column=0, columnspan=2, pady=15, sticky="ew")
+
+        self._motion_s1_widgets = [self.lbl_motion_s1, self.lbl_s1_fade, self.spn_s1_fade, self.lbl_s1_color, self.btn_s1_color]
+        self._motion_s2_widgets = [self.lbl_motion_s2, self.lbl_s2_fade, self.spn_s2_fade, self.lbl_s2_color, self.btn_s2_color]
+        self._apply_motion_target_visibility()
 
         self.night_frame = ttk.LabelFrame(self.tab_scenarios, text=f" Ночной режим ({self.strip_names[0]}) ", padding=10)
         night_frame = self.night_frame
         night_frame.pack(fill=tk.X, padx=10, pady=5)
+
+        ttk.Checkbutton(night_frame, text="Включить ночной режим", variable=self.scn_night_enabled, command=self.save_config).pack(anchor=tk.W, pady=(0, 6))
         
         time_frame = ttk.Frame(night_frame)
         time_frame.pack(fill=tk.X, pady=5)
@@ -491,6 +524,13 @@ class LEDHubGUI:
         ttk.Label(time_frame, text="до:").pack(side=tk.LEFT)
         ttk.Entry(time_frame, textvariable=self.scn_night_end, width=6).pack(side=tk.LEFT, padx=5)
         
+        ttk.Label(night_frame, text="Для ленты:").pack(anchor=tk.W, pady=2)
+        self.scn_night_target_cb = ttk.Combobox(night_frame, state="readonly", width=18,
+            values=["Обе ленты", "Лента #1", "Лента #2"])
+        self.scn_night_target_cb.pack(anchor=tk.W, pady=2)
+        self.scn_night_target_cb.bind("<<ComboboxSelected>>", self._on_night_target_changed)
+        self._sync_night_target_cb()
+
         ttk.Label(night_frame, text="Цвет ночного режима:").pack(anchor=tk.W, pady=2)
         self.btn_night_color = tk.Button(night_frame, text="Выбрать", command=lambda: self.pick_scn_color(3), width=10)
         self.btn_night_color.pack(anchor=tk.W, pady=2)
@@ -1004,6 +1044,38 @@ class LEDHubGUI:
         except Exception:
             pass
 
+    def _sync_motion_target_cb(self):
+        v = int(self.scn_motion_target.get() or 0)
+        self.scn_motion_target_cb.current(max(0, min(2, v)))
+
+    def _on_motion_target_changed(self, _event=None):
+        self.scn_motion_target.set(int(self.scn_motion_target_cb.current()))
+        self._apply_motion_target_visibility()
+        self.save_config()
+
+    def _apply_motion_target_visibility(self):
+        target = int(self.scn_motion_target.get() or 0)
+        show_s1 = target in (0, 1)
+        show_s2 = target in (0, 2)
+        for w in getattr(self, '_motion_s1_widgets', []):
+            if show_s1:
+                w.grid()
+            else:
+                w.grid_remove()
+        for w in getattr(self, '_motion_s2_widgets', []):
+            if show_s2:
+                w.grid()
+            else:
+                w.grid_remove()
+
+    def _sync_night_target_cb(self):
+        v = int(self.scn_night_target.get() or 1)
+        self.scn_night_target_cb.current(max(0, min(2, v)))
+
+    def _on_night_target_changed(self, _event=None):
+        self.scn_night_target.set(int(self.scn_night_target_cb.current()))
+        self.save_config()
+
     def pick_scn_color(self, target):
         if target == 1:
             initial = self.scn_s1_color
@@ -1035,7 +1107,7 @@ class LEDHubGUI:
         if not self.running: return
         is_night_now = self.is_night_time()
         
-        if is_night_now and not self.motion_anim_active and self.target_var.get() != 1:
+        if self.scn_night_enabled.get() and is_night_now and not self.motion_anim_active:
             self.apply_night_mode_to_hallway()
                 
         self.root.after(30000, self.check_schedule_loop)
@@ -1057,13 +1129,27 @@ class LEDHubGUI:
             bright = int(self.scn_night_bright.get())
         except Exception:
             bright = 5
-            
-        self.send_raw(f"1 on")
+
+        target = int(self.scn_night_target.get() or 1)
+        if target == 0:
+            prefixes = ["1", "2"]
+            name = "обе ленты"
+        elif target == 2:
+            prefixes = ["2"]
+            name = self.strip_names[1] if len(self.strip_names) > 1 else "лента #2"
+        else:
+            prefixes = ["1"]
+            name = self.strip_names[0] if self.strip_names else "лента #1"
+
         factor = bright / 100.0
         r, g, b = self.scn_night_color
-        self.send_raw(f"1 rgb {int(r*factor)} {int(g*factor)} {int(b*factor)}")
-        
-        if self.target_var.get() == 1:
+        for p in prefixes:
+            self.send_raw(f"{p} on")
+            self.send_raw(f"{p} rgb {int(r*factor)} {int(g*factor)} {int(b*factor)}")
+
+        tgt = self.target_var.get()
+        ui_matches = (target == 0) or (target == 1 and tgt in (0, 1)) or (target == 2 and tgt in (0, 2))
+        if ui_matches:
             self.updating_ui = True
             self.power_var.set(True)
             self.brightness_var.set(bright)
@@ -1075,8 +1161,8 @@ class LEDHubGUI:
             self.lbl_g.config(text=str(g))
             self.lbl_b.config(text=str(b))
             self.updating_ui = False
-            
-        self.log(f"🌙 [Автоматизация] Включен ночной режим для «{self.strip_names[0]}»")
+
+        self.log(f"🌙 [Автоматика] Ночной режим: «{name}»")
 
     def cancel_motion_anim(self):
         self.motion_anim_active = False
@@ -1117,6 +1203,9 @@ class LEDHubGUI:
     def simulate_motion(self):
         self.cancel_motion_anim()
         self.cancel_fade()
+        if not self.scn_motion_enabled.get():
+            self.log("⏸ [PIR] Сценарий движения выключен.")
+            return
         
         self.motion_anim_active = True
         try:
@@ -1128,7 +1217,12 @@ class LEDHubGUI:
             s1_fade_time = 5
             s2_fade_time = 10
             
-        self.log(f"🚶 [PIR] Движение. Общее время: {total_time}с.")
+        target = int(self.scn_motion_target.get() or 0)
+        use_s1 = target in (0, 1)
+        use_s2 = target in (0, 2)
+
+        target_name = {0: "обе", 1: "лента 1", 2: "лента 2"}.get(target, "обе")
+        self.log(f"🚨 [PIR] Движение. Сценарий: {total_time}с, цель={target_name}")
         
         total_steps = total_time * 10
         s1_phase1_steps = max(1, int(s1_fade_time * 10))
@@ -1139,7 +1233,12 @@ class LEDHubGUI:
         if s2_phase1_steps > total_steps: s2_phase1_steps = total_steps
         s2_phase2_steps = max(1, total_steps - s2_phase1_steps)
 
-        self.send_raw("on")
+        if target == 0:
+            self.send_raw("on")
+        elif target == 1:
+            self.send_raw("1 on")
+        elif target == 2:
+            self.send_raw("2 on")
         
         start_rgb1 = (255, 255, 255)
         start_rgb2 = (255, 255, 255)
@@ -1151,39 +1250,45 @@ class LEDHubGUI:
             if not self.running or not self.motion_anim_active:
                 return
             
-            if step <= s1_phase1_steps:
-                t1 = step / s1_phase1_steps
-                r1 = int(start_rgb1[0] + (target_rgb1[0] - start_rgb1[0]) * t1)
-                g1 = int(start_rgb1[1] + (target_rgb1[1] - start_rgb1[1]) * t1)
-                b1 = int(start_rgb1[2] + (target_rgb1[2] - start_rgb1[2]) * t1)
-                bright1 = 100
+            if use_s1:
+                if step <= s1_phase1_steps:
+                    t1 = step / s1_phase1_steps
+                    r1 = int(start_rgb1[0] + (target_rgb1[0] - start_rgb1[0]) * t1)
+                    g1 = int(start_rgb1[1] + (target_rgb1[1] - start_rgb1[1]) * t1)
+                    b1 = int(start_rgb1[2] + (target_rgb1[2] - start_rgb1[2]) * t1)
+                    bright1 = 100
+                else:
+                    t1 = (step - s1_phase1_steps) / s1_phase2_steps
+                    r1, g1, b1 = target_rgb1
+                    bright1 = int(100 * (1.0 - t1))
+                factor1 = bright1 / 100.0
+                self.send_raw(f"1 rgb {int(r1*factor1)} {int(g1*factor1)} {int(b1*factor1)}")
             else:
-                t1 = (step - s1_phase1_steps) / s1_phase2_steps
-                r1, g1, b1 = target_rgb1
-                bright1 = int(100 * (1.0 - t1))
-            
-            factor1 = bright1 / 100.0
-            self.send_raw(f"1 rgb {int(r1*factor1)} {int(g1*factor1)} {int(b1*factor1)}")
+                r1, g1, b1, bright1 = 0, 0, 0, 0
 
-            if step <= s2_phase1_steps:
-                t2 = step / s2_phase1_steps
-                r2 = int(start_rgb2[0] + (target_rgb2[0] - start_rgb2[0]) * t2)
-                g2 = int(start_rgb2[1] + (target_rgb2[1] - start_rgb2[1]) * t2)
-                b2 = int(start_rgb2[2] + (target_rgb2[2] - start_rgb2[2]) * t2)
-                bright2 = 100
+            if use_s2:
+                if step <= s2_phase1_steps:
+                    t2 = step / s2_phase1_steps
+                    r2 = int(start_rgb2[0] + (target_rgb2[0] - start_rgb2[0]) * t2)
+                    g2 = int(start_rgb2[1] + (target_rgb2[1] - start_rgb2[1]) * t2)
+                    b2 = int(start_rgb2[2] + (target_rgb2[2] - start_rgb2[2]) * t2)
+                    bright2 = 100
+                else:
+                    t2 = (step - s2_phase1_steps) / s2_phase2_steps
+                    r2, g2, b2 = target_rgb2
+                    bright2 = int(100 * (1.0 - t2))
+                factor2 = bright2 / 100.0
+                self.send_raw(f"2 rgb {int(r2*factor2)} {int(g2*factor2)} {int(b2*factor2)}")
             else:
-                t2 = (step - s2_phase1_steps) / s2_phase2_steps
-                r2, g2, b2 = target_rgb2
-                bright2 = int(100 * (1.0 - t2))
-            
-            factor2 = bright2 / 100.0
-            self.send_raw(f"2 rgb {int(r2*factor2)} {int(g2*factor2)} {int(b2*factor2)}")
+                r2, g2, b2, bright2 = 0, 0, 0, 0
 
             tgt = self.target_var.get()
-            if tgt in (0, 1):
+            if use_s1 and (tgt in (0, 1) or not use_s2):
                 show_r, show_g, show_b, show_bright = r1, g1, b1, bright1
-            else:
+            elif use_s2:
                 show_r, show_g, show_b, show_bright = r2, g2, b2, bright2
+            else:
+                show_r, show_g, show_b, show_bright = r1, g1, b1, bright1
 
             if tgt in (0, 1, 2):
                 self.updating_ui = True
@@ -1200,14 +1305,18 @@ class LEDHubGUI:
             if step < total_steps:
                 self.motion_anim_id = self.root.after(100, anim_step, step + 1)
             else:
-                self.send_raw("off")
-                self.log("🌑 [Автоматизация] Обе ленты погасли (время истекло).")
+                if target == 0:
+                    self.send_raw("off")
+                elif target == 1:
+                    self.send_raw("1 off")
+                elif target == 2:
+                    self.send_raw("2 off")
+                self.log("🏁 [Автоматика] Сценарий завершён.")
                 self.motion_anim_id = None
                 self.motion_anim_active = False
 
         self.motion_anim_id = self.root.after(0, anim_step, 0)
 
-    # --- УПРАВЛЕНИЕ СОСТОЯНИЯМИ И UI ---
     def on_target_changed(self, *args):
         self.cancel_fade()
         
