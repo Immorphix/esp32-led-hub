@@ -358,8 +358,11 @@ class LEDHubGUI:
         
         status_frame = ttk.Frame(self.tab_control, padding=10)
         status_frame.pack(fill=tk.X)
-        self.lbl_port = ttk.Label(status_frame, text="Порт: Поиск...", foreground="#ffaa00")
+        _port_text = f"Порт: {self.last_port or 'поиск...'}" + (f" @ {self.last_baud}" if self.last_baud else "")
+        self.lbl_port = ttk.Label(status_frame, text=_port_text, foreground="#ffaa00")
         self.lbl_port.pack(side=tk.LEFT)
+        self.btn_reconnect = ttk.Button(status_frame, text="Переподключить", command=self.reconnect_serial)
+        self.btn_reconnect.pack(side=tk.LEFT, padx=10)
         self.lbl_s1 = ttk.Label(status_frame, text="Лента #1: OFFLINE", foreground="red")
         self.lbl_s1.pack(side=tk.RIGHT, padx=10)
         self.lbl_s2 = ttk.Label(status_frame, text="Лента #2: OFFLINE", foreground="red")
@@ -1565,6 +1568,21 @@ class LEDHubGUI:
                     pass
             elif cmd != "status":
                 debug_log("SERIAL", f"(нет связи) {cmd}")
+
+    def reconnect_serial(self):
+        """Ручное переподключение: сбрасывает текущее соединение, worker сам поднимет заново."""
+        with self.lock:
+            old_ser = self.ser
+            self.ser = None
+            self.connected = False
+        if old_ser is not None:
+            try:
+                old_ser.close()
+            except Exception:
+                pass
+        self.update_port_ui("Порт: переподключение...", "#ffaa00")
+        self.update_status_ui("OFFLINE", "OFFLINE")
+        self.log("🔌 Переподключение по запросу пользователя")
 
     def serial_worker(self):
         last_status_req = 0
