@@ -37,3 +37,14 @@ env/
 dist/
 *.egg-info/
 .ipynb_checkpoints/
+
+# Added: exclude artifacts / model / nested repo
+publish/
+vosk-model-small-ru-0.22/
+.gitignore.custom
+*.log*
+led_hub_config.json
+__pycache__/
+
+build/
+*.spec.bak
