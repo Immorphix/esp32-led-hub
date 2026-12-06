@@ -243,6 +243,8 @@ class LEDHubGUI:
         # Голос
         self.voice_listening = False
         self.voice_thread = None
+        self._last_voice_cmd_ts = 0.0
+        self._voice_cmd_cooldown = 2.0
         
         self.load_config()
         self.setup_ui()
@@ -374,6 +376,9 @@ class LEDHubGUI:
         self.btn_voice.pack(fill=tk.X)
         self.lbl_voice_status = ttk.Label(voice_frame, text="Микрофон выключен", foreground="#aaaaaa")
         self.lbl_voice_status.pack(anchor=tk.W, pady=5)
+
+        self.lbl_last_cmd = ttk.Label(voice_frame, text="Последняя команда: —", foreground="#888888")
+        self.lbl_last_cmd.pack(anchor=tk.W)
 
         names_frame = ttk.LabelFrame(self.tab_control, text=" Названия лент (голосовые триггеры) ", padding=10)
         names_frame.pack(fill=tk.X, padx=10, pady=5)
@@ -732,6 +737,17 @@ class LEDHubGUI:
         text = text.lower()
         norm_text = self._normalize_text(text)
         self.lbl_voice_status.config(text=f"Услышано: {text}", foreground="#00ff00")
+
+        if not self.looks_like_voice_command(text):
+            self.lbl_voice_status.config(text=f"Игнор: {text}", foreground="#888888")
+            return
+        now = time.monotonic()
+        if now - self._last_voice_cmd_ts < self._voice_cmd_cooldown:
+            self.lbl_voice_status.config(text=f"Cooldown: {text}", foreground="#ffaa00")
+            return
+        self._last_voice_cmd_ts = now
+        if hasattr(self, "lbl_last_cmd"):
+            self.lbl_last_cmd.config(text=f"Последняя команда: {text}")
 
         # 1. Включение / Выключение: сравниваем корни слов, чтобы ловить
         # "включи", "включить", "включай", "выключите" и т.п.
