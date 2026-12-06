@@ -509,8 +509,8 @@ class LEDHubGUI:
     def update_strip_name_labels(self):
         n1 = self.strip_names[0]
         n2 = self.strip_names[1] if len(self.strip_names) > 1 else ""
-        self.rb_strip1.config(text=f"Ланта #1 ({n1})")
-        self.rb_strip2.config(text=f"Ланта #2 ({n2})")
+        self.rb_strip1.config(text=f"Лента #1 ({n1})")
+        self.rb_strip2.config(text=f"Лента #2 ({n2})")
         self.lbl_motion_s1.config(text=f"Лента #1 ({n1}):")
         self.lbl_motion_s2.config(text=f"Лента #2 ({n2}):")
         self.night_frame.config(text=f" Ночной режим ({n1}) ")
@@ -528,7 +528,7 @@ class LEDHubGUI:
             var = tk.StringVar(value=self.strip_names[i - 1])
             row = ttk.Frame(self.names_inner_frame)
             row.pack(fill=tk.X, pady=2)
-            ttk.Label(row, text=f"Ланта #{i}:").pack(side=tk.LEFT)
+            ttk.Label(row, text=f"Лента #{i}:").pack(side=tk.LEFT)
             ent = ttk.Entry(row, textvariable=var, width=18)
             ent.pack(side=tk.LEFT, padx=5, fill=tk.X, expand=True)
             self.name_row_widgets.append(row)
@@ -588,7 +588,7 @@ class LEDHubGUI:
         try:
             rb = ttk.Radiobutton(
                 self.target_frame,
-                text=f"Ланта #{idx} ({name})",
+                text=f"Лента #{idx} ({name})",
                 variable=self.target_var,
                 value=idx,
             )
