@@ -38,6 +38,31 @@ NodeInfo* NodeRegistry::byMac(const uint8_t mac[6]) {
     return nullptr;
 }
 
+const NodeInfo* NodeRegistry::byId(uint8_t id) const {
+    for (const auto& node : nodes_) {
+        if (node.used && node.id == id) {
+            return &node;
+        }
+    }
+    return nullptr;
+}
+
+const NodeInfo* NodeRegistry::byMac(const uint8_t mac[6]) const {
+    if (mac == nullptr) {
+        return nullptr;
+    }
+    for (const auto& node : nodes_) {
+        if (node.used && std::memcmp(node.mac, mac, 6) == 0) {
+            return &node;
+        }
+    }
+    return nullptr;
+}
+
+void NodeRegistry::setSelfId(uint8_t id) {
+    selfId_ = id;
+}
+
 NodeInfo* NodeRegistry::upsert(const uint8_t mac[6]) {
     if (NodeInfo* existing = byMac(mac)) {
         return existing;
@@ -46,15 +71,20 @@ NodeInfo* NodeRegistry::upsert(const uint8_t mac[6]) {
         if (node.used) {
             continue;
         }
-        node.used = true;
-        std::memcpy(node.mac, mac, 6);
         // Свободный id: первый не занятый, начиная с 1.
+        uint8_t assigned = 0;
         for (uint8_t candidate = 1; candidate <= ESPNOW_MAX_NODES; ++candidate) {
             if (byId(candidate) == nullptr) {
-                node.id = candidate;
+                assigned = candidate;
                 break;
             }
         }
+        if (assigned == 0) {
+            return nullptr;  // таблица заполнена, слот не занимаем
+        }
+        node.used = true;
+        node.id = assigned;
+        std::memcpy(node.mac, mac, 6);
         node.online = true;
         node.lastSeenMs = millis();
         return &node;
@@ -90,26 +120,63 @@ bool NodeRegistry::handle(const Frame& frame, const uint8_t mac[6], int8_t rssi)
             if (node == nullptr) {
                 return true;
             }
-            if (frame.node != 0) {
-                node->id = frame.node;
+            if (frame.node >= 1 && frame.node <= ESPNOW_MAX_NODES) {
+                NodeInfo* same = byId(frame.node);
+                if (same == nullptr || same == node) {
+                    node->id = frame.node;
+                }
             }
             node->lastSeenMs = millis();
             node->online = true;
             node->rssi = rssi;
             node->stripCount = frame.len > 0 ? frame.payload[0] : 0;
             std::memset(node->fw, 0, sizeof(node->fw));
-            if (frame.len > 1) {
-                const size_t chars = frame.len - 1;
-                std::memcpy(node->fw, frame.payload + 1, chars < sizeof(node->fw) - 1 ? chars : sizeof(node->fw) - 1);
+            size_t writtenFw = 0;
+            for (size_t i = 1; i < frame.len && writtenFw < sizeof(node->fw) - 1; ++i) {
+                const char ch = static_cast<char>(frame.payload[i]);
+                if (ch >= 32 && ch <= 126 && ch != '"' && ch != '\\') {
+                    node->fw[writtenFw++] = ch;
+                }
             }
+            node->fw[writtenFw] = '\0';
             return true;
         }
         case MsgType::Status: {
+            if (!isMaster_) {
+                return true;  // Status адресован мастеру
+            }
             NodeInfo* node = upsert(mac);
-            if (node != nullptr) {
-                node->lastSeenMs = millis();
-                node->online = true;
-                node->rssi = rssi;
+            if (node == nullptr) {
+                return true;
+            }
+            // id из кадра, но не перетираем уже занятый чужим узлом id.
+            if (frame.node >= 1 && frame.node <= ESPNOW_MAX_NODES) {
+                NodeInfo* same = byId(frame.node);
+                if (same == nullptr || same == node) {
+                    node->id = frame.node;
+                }
+            }
+            node->lastSeenMs = millis();
+            node->online = true;
+            node->rssi = rssi;
+
+            // Дедуп/порядок с учётом переполнения 16-битного seq.
+            const int16_t delta = static_cast<int16_t>(frame.seq - node->lastStatusSeq);
+            if (node->hasStatus && delta <= 0 && frame.seq != 1) {
+                return true;
+            }
+            node->hasStatus = true;
+            node->lastStatusSeq = frame.seq;
+            node->lastStatusMs = millis();
+
+            std::memset(&node->status, 0, sizeof(node->status));
+            const size_t stripBytes =
+                frame.len < STATUS_STRIPS_SIZE ? frame.len : STATUS_STRIPS_SIZE;
+            std::memcpy(&node->status, frame.payload, stripBytes);
+            node->uptimeSec = 0;
+            if (frame.len >= STATUS_STRIPS_SIZE + sizeof(uint32_t)) {
+                std::memcpy(&node->uptimeSec, frame.payload + STATUS_STRIPS_SIZE,
+                            sizeof(uint32_t));
             }
             return true;
         }
@@ -135,6 +202,9 @@ void NodeRegistry::loop(uint32_t nowMs) {
     for (auto& node : nodes_) {
         if (node.used && node.online && nowMs - node.lastSeenMs > NODE_TIMEOUT_MS) {
             node.online = false;
+            // После ребута узел начнёт seq с 1: старый seq не должен блокировать.
+            node.hasStatus = false;
+            node.lastStatusSeq = 0;
         }
     }
 }

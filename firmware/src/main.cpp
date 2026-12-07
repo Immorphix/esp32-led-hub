@@ -3,6 +3,8 @@
 #include <Preferences.h>
 #include <WiFi.h>
 #include <esp_wifi.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
 
 #include <cstring>
 
@@ -15,6 +17,9 @@
 #ifdef ROLE_NODE
 #include "led/lednetwf.h"
 #endif
+#ifdef ROLE_GATEWAY
+#include "web/web_server.h"
+#endif
 
 using namespace ledhub;
 
@@ -24,9 +29,20 @@ EspNowLink g_link;
 NodeRegistry g_registry;
 Preferences g_prefs;
 uint16_t g_seq = 0;
+uint32_t g_baud = DEFAULT_BAUD;
 char g_line[96];
 size_t g_lineLen = 0;
 bool g_stripOnline[STRIP_COUNT] = {false, false};
+
+// Кадры из ESP-NOW callback складываем в очередь: реестр и BLE трогаем
+// только из loop(), иначе гонка с Wi-Fi задачей.
+struct IncomingFrame {
+    Frame frame;
+    uint8_t mac[6];
+    int8_t rssi;
+};
+
+QueueHandle_t g_inbox = nullptr;
 
 #ifdef ROLE_NODE
 LedNetWf g_strips;
@@ -57,11 +73,53 @@ void sendAck(const uint8_t mac[6], uint16_t seq) {
     g_link.send(mac, ack, false);
 }
 
+void handleFrame(const Frame& frame, const uint8_t mac[6], int8_t rssi);
+
+void enqueueFrame(const Frame& frame, const uint8_t mac[6], int8_t rssi) {
+    if (g_inbox == nullptr) {
+        return;
+    }
+    IncomingFrame item;
+    item.frame = frame;
+    std::memcpy(item.mac, mac, 6);
+    item.rssi = rssi;
+    xQueueSend(g_inbox, &item, 0);
+}
+
+void pollIncoming() {
+    if (g_inbox == nullptr) {
+        return;
+    }
+    IncomingFrame item;
+    while (xQueueReceive(g_inbox, &item, 0) == pdTRUE) {
+        handleFrame(item.frame, item.mac, item.rssi);
+    }
+}
+
 void printPortState() {
 #ifdef ROLE_GATEWAY
-    Serial.printf("[STATUS] Лента #1: %s | Лента #2: %s | Протокол: ALT | RSSI: 0/0 | Яркость: 100%%/100%%\n",
-                  g_stripOnline[0] ? "ONLINE" : "OFFLINE",
-                  g_stripOnline[1] ? "ONLINE" : "OFFLINE");
+    StripState strips[STRIP_COUNT] = {};
+    bool online[STRIP_COUNT] = {};
+    int rssi[STRIP_COUNT] = {};
+    for (int index = 1; index <= STRIP_COUNT; ++index) {
+        const NodeInfo* node = g_registry.byId(static_cast<uint8_t>(index));
+        online[index - 1] = node != nullptr && node->online;
+        if (node == nullptr) {
+            continue;
+        }
+        rssi[index - 1] = node->rssi;
+        if (node->hasStatus) {
+            const WireStrip& wire = node->status.strips[0];
+            strips[index - 1].power = wire.power != 0;
+            strips[index - 1].bright = wire.bright;
+            strips[index - 1].rgb = Rgb{wire.r, wire.g, wire.b};
+        } else {
+            strips[index - 1].power = online[index - 1];
+        }
+    }
+    char buf[256];
+    format_status(buf, sizeof(buf), strips, online, "ALT", rssi[0], rssi[1]);
+    Serial.println(buf);
 #else
     for (int index = 1; index <= STRIP_COUNT; ++index) {
         const StripState& state = g_strips.state(index);
@@ -108,6 +166,7 @@ void applyLocal(const CommandPayload& cmd) {
 }
 
 void sendStatusToMaster() {
+    g_lastStatusMs = millis();
     if (!g_haveMaster) {
         return;
     }
@@ -125,9 +184,9 @@ void sendStatusToMaster() {
         payload.strips[index - 1].g = state.rgb.g;
         payload.strips[index - 1].b = state.rgb.b;
     }
+    payload.uptimeSec = millis() / 1000u;
     memcpy(frame.payload, &payload, sizeof(payload));
     g_link.send(g_masterMacCopy, frame, false);
-    g_lastStatusMs = millis();
 }
 
 void handleLocalSerial(const SerialCommand& cmd) {
@@ -178,6 +237,7 @@ void handleLocalSerial(const SerialCommand& cmd) {
         case SerialKind::SetNodeId:
             if (cmd.value >= 1 && cmd.value <= ESPNOW_MAX_NODES) {
                 g_selfId = static_cast<uint8_t>(cmd.value);
+                g_registry.setSelfId(g_selfId);
                 g_prefs.putUChar("node_id", g_selfId);
                 Serial.printf("[OK] nodeid %u\n", g_selfId);
             } else {
@@ -242,74 +302,65 @@ void handleLocalSerial(const SerialCommand& cmd) {
 
 #else  // ROLE_GATEWAY
 
-void routeCommand(uint8_t nodeId, const CommandPayload& cmd) {
+bool routeCommand(uint8_t nodeId, const CommandPayload& cmd) {
     NodeInfo* node = g_registry.byId(nodeId);
     if (node == nullptr || !node->online) {
         Serial.printf("[ERR] узел %u offline\n", nodeId);
-        g_stripOnline[nodeId - 1] = false;
-        return;
+        return false;
     }
-    g_link.send(node->mac, make_command(nodeId, ++g_seq, cmd), true);
+    return g_link.send(node->mac, make_command(nodeId, ++g_seq, cmd), true);
 }
 
-void routeByStrip(int strip, const CommandPayload& cmd) {
+// Числовой префикс на шлюзе адресует узел: команда идёт на обе его ленты.
+bool routeByStrip(int strip, CommandPayload cmd) {
+    cmd.strip = 0;
     if (strip == 0) {
-        routeCommand(1, cmd);
-        routeCommand(2, cmd);
-    } else {
-        routeCommand(static_cast<uint8_t>(strip), cmd);
+        const bool first = routeCommand(1, cmd);
+        const bool second = routeCommand(2, cmd);
+        return first || second;
     }
+    return routeCommand(static_cast<uint8_t>(strip), cmd);
 }
 
 void handleGatewaySerial(const SerialCommand& cmd) {
     CommandPayload wire;
     wire.strip = static_cast<uint8_t>(cmd.strip);
+    bool sent = false;
     switch (cmd.kind) {
         case SerialKind::On:
         case SerialKind::Off:
             wire.kind = CmdKind::Power;
             wire.arg = cmd.kind == SerialKind::On ? 1 : 0;
-            if (cmd.node > 0) {
-                routeCommand(static_cast<uint8_t>(cmd.node), wire);
-            } else {
-                routeByStrip(cmd.strip, wire);
-            }
-            Serial.println("[OK] power");
+            sent = cmd.node > 0
+                ? routeCommand(static_cast<uint8_t>(cmd.node), wire)
+                : routeByStrip(cmd.strip, wire);
+            Serial.println(sent ? "[OK] power" : "[ERR] power");
             break;
         case SerialKind::Rgb:
             wire.kind = CmdKind::Rgb;
             wire.a = cmd.rgb.r;
             wire.b = cmd.rgb.g;
             wire.c = cmd.rgb.b;
-            if (cmd.node > 0) {
-                routeCommand(static_cast<uint8_t>(cmd.node), wire);
-            } else {
-                routeByStrip(cmd.strip, wire);
-            }
-            Serial.println("[OK] rgb");
+            sent = cmd.node > 0
+                ? routeCommand(static_cast<uint8_t>(cmd.node), wire)
+                : routeByStrip(cmd.strip, wire);
+            Serial.println(sent ? "[OK] rgb" : "[ERR] rgb");
             break;
         case SerialKind::Bright:
             wire.kind = CmdKind::Bright;
             wire.a = clampBright(cmd.value);
-            if (cmd.node > 0) {
-                routeCommand(static_cast<uint8_t>(cmd.node), wire);
-            } else {
-                routeByStrip(cmd.strip, wire);
-            }
-            Serial.println("[OK] bri");
+            sent = cmd.node > 0
+                ? routeCommand(static_cast<uint8_t>(cmd.node), wire)
+                : routeByStrip(cmd.strip, wire);
+            Serial.println(sent ? "[OK] bri" : "[ERR] bri");
             break;
         case SerialKind::Status:
             printPortState();
             break;
         case SerialKind::StatusJson: {
-            StripState strips[STRIP_COUNT];
-            for (int index = 1; index <= STRIP_COUNT; ++index) {
-                NodeInfo* node = g_registry.byId(static_cast<uint8_t>(index));
-                strips[index - 1].power = node != nullptr && node->online;
-            }
-            char buf[512];
-            format_status_json(buf, sizeof(buf), strips, g_stripOnline, NEGOTIATED_BAUD, millis(),
-                               static_cast<uint32_t>(ESP.getFreeHeap()), "ALT");
+            static char buf[WEB_STATUS_JSON_MAX];
+            format_gateway_status_json(buf, sizeof(buf), g_registry, g_baud, millis(),
+                                       static_cast<uint32_t>(ESP.getFreeHeap()), "ALT");
             Serial.println(buf);
             break;
         }
@@ -320,8 +371,11 @@ void handleGatewaySerial(const SerialCommand& cmd) {
             Serial.printf("[VERSION] %s\n", FW_VERSION);
             break;
         case SerialKind::Info:
-            Serial.printf("[INFO] FW=%s Chip=%s Mode=ALT Uptime=%lu Heap=%u\n", FW_VERSION,
-                          ESP.getChipModel(), millis(), ESP.getFreeHeap());
+            Serial.printf("[INFO] FW=%s Chip=%s Mode=ALT Uptime=%lu Heap=%u AP=%s IP=%s stations=%u http=%s\n",
+                          FW_VERSION, ESP.getChipModel(), millis(), ESP.getFreeHeap(),
+                          WEB_AP_SSID, WiFi.softAPIP().toString().c_str(),
+                          static_cast<unsigned>(WiFi.softAPgetStationNum()),
+                          webReady() ? "up" : "down");
             break;
         case SerialKind::NodeList: {
             Serial.printf("[NODES] count=%u online=%u\n", static_cast<unsigned>(g_registry.count()),                          static_cast<unsigned>(g_registry.onlineCount()));
@@ -400,13 +454,6 @@ void handleFrame(const Frame& frame, const uint8_t mac[6], int8_t rssi) {
             sendStatusToMaster();
         }
         sendAck(mac, frame.seq);
-    }
-#else
-    if (frame.type == MsgType::Status) {
-        NodeInfo* node = g_registry.byMac(mac);
-        if (node != nullptr && node->id >= 1 && node->id <= STRIP_COUNT) {
-            g_stripOnline[node->id - 1] = true;
-        }
     }
 #endif
 }
@@ -513,7 +560,10 @@ void updateStatusLed() {
 void setupRadio() {
 #ifdef ROLE_GATEWAY
     WiFi.mode(WIFI_AP);
-    WiFi.softAP(WEB_AP_SSID, WEB_AP_PASSWORD, ESPNOW_CHANNEL);
+    const bool apOk = WiFi.softAP(WEB_AP_SSID, WEB_AP_PASSWORD, ESPNOW_CHANNEL);
+    Serial.printf("[AP] %s ip=%s ch=%u %s\n", WEB_AP_SSID,
+                  WiFi.softAPIP().toString().c_str(), ESPNOW_CHANNEL,
+                  apOk ? "ok" : "FAILED");
 #else
     WiFi.mode(WIFI_STA);
     WiFi.disconnect();
@@ -534,13 +584,18 @@ void setup() {
         g_prefs.putUInt("baud", baud);
     }
     Serial.begin(baud);
+    g_baud = baud;
     delay(50);
 
     setupRadio();
     if (!g_link.begin(ESPNOW_CHANNEL)) {
         Serial.println("[ERR] esp_now_init failed");
     }
-    g_link.setHandler(handleFrame);
+    g_inbox = xQueueCreate(8, sizeof(IncomingFrame));
+    if (g_inbox == nullptr) {
+        Serial.println("[ERR] inbox queue create failed");
+    }
+    g_link.setHandler(enqueueFrame);
 
 #ifdef ROLE_NODE
     g_selfId = g_prefs.getUChar("node_id", 1);
@@ -550,12 +605,16 @@ void setup() {
                   baud);
 #else
     g_registry.begin(&g_link, true, 0, FW_VERSION);
+    if (!webBegin(&g_registry, routeCommand)) {
+        Serial.println("[ERR] http server start failed");
+    }
     Serial.printf("[READY] ESP32-S3 LED Hub gateway FW=%s baud=%lu\n", FW_VERSION, baud);
 #endif
 }
 
 void loop() {
     pollSerial();
+    pollIncoming();
     g_link.loop();
     g_registry.loop(millis());
     pollButton();
@@ -574,5 +633,15 @@ void loop() {
         NodeInfo* node = g_registry.byId(static_cast<uint8_t>(index));
         g_stripOnline[index - 1] = node != nullptr && node->online;
     }
+
+    static uint32_t lastSnapshotMs = 0;
+    if (millis() - lastSnapshotMs >= WEB_STATUS_REFRESH_MS) {
+        lastSnapshotMs = millis();
+        static char webJson[WEB_STATUS_JSON_MAX];
+        format_gateway_status_json(webJson, sizeof(webJson), g_registry, g_baud, millis(),
+                                   static_cast<uint32_t>(ESP.getFreeHeap()), "ALT");
+        webSetStatusJson(webJson);
+    }
+    webPoll();
 #endif
 }

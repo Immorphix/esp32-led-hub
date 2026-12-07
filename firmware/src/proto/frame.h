@@ -58,7 +58,12 @@ struct WireStrip {
 
 struct StatusPayload {
     WireStrip strips[STRIP_COUNT];
+    uint32_t uptimeSec = 0;  // старые узлы могли не присылать хвост
 } __attribute__((packed));
+
+// 10 байт только ленты; полный payload — 14 байт.
+constexpr size_t STATUS_STRIPS_SIZE = sizeof(WireStrip) * STRIP_COUNT;
+constexpr size_t STATUS_PAYLOAD_SIZE = sizeof(StatusPayload);
 
 uint16_t crc16_ccitt(const uint8_t* data, size_t len);
 

@@ -1,0 +1,23 @@
+// HTTP-сервер шлюза: страница управления и JSON API.
+#pragma once
+
+#ifdef ROLE_GATEWAY
+
+#include <cstdint>
+
+#include "proto/frame.h"
+
+namespace ledhub {
+
+class NodeRegistry;
+
+using CommandHandler = bool (*)(uint8_t nodeId, const CommandPayload& cmd);
+
+bool webBegin(NodeRegistry* registry, CommandHandler handler);
+bool webReady();
+void webPoll();
+void webSetStatusJson(const char* json);
+
+}  // namespace ledhub
+
+#endif  // ROLE_GATEWAY
