@@ -1,0 +1,75 @@
+// Кадр ESP-NOW: заголовок, полезная нагрузка, CRC16.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+#include "config.h"
+
+namespace ledhub {
+
+enum class MsgType : uint8_t {
+    Hello = 1,     // broadcast поиска от мастера
+    HelloAck = 2,  // ответ узла
+    Command = 3,   // команда узлу
+    Ack = 4,       // подтверждение прикладного уровня
+    Status = 5,    // состояние узла
+    Event = 6,     // событие (кнопка и т.п.)
+};
+
+enum class CmdKind : uint8_t {
+    Power = 1,
+    Rgb = 2,
+    Bright = 3,
+    Cct = 4,
+    Ping = 9,
+};
+
+constexpr size_t FRAME_HEADER_SIZE = 6;
+constexpr size_t FRAME_MAX_PAYLOAD = 64;
+constexpr size_t FRAME_CRC_SIZE = 2;
+constexpr size_t FRAME_MAX_SIZE = FRAME_HEADER_SIZE + FRAME_MAX_PAYLOAD + FRAME_CRC_SIZE;
+
+struct Frame {
+    uint8_t version = PROTO_VERSION;
+    MsgType type = MsgType::Hello;
+    uint8_t node = 0;
+    uint16_t seq = 0;
+    uint8_t len = 0;
+    uint8_t payload[FRAME_MAX_PAYLOAD] = {};
+};
+
+struct CommandPayload {
+    uint8_t strip = 0;  // 0 = обе, 1..2 = конкретная
+    CmdKind kind = CmdKind::Ping;
+    uint8_t a = 0;
+    uint8_t b = 0;
+    uint8_t c = 0;
+    uint16_t arg = 0;   // яркость или CCT
+} __attribute__((packed));
+
+struct WireStrip {
+    uint8_t power = 0;
+    uint8_t bright = 100;
+    uint8_t r = 255;
+    uint8_t g = 190;
+    uint8_t b = 110;
+} __attribute__((packed));
+
+struct StatusPayload {
+    WireStrip strips[STRIP_COUNT];
+} __attribute__((packed));
+
+uint16_t crc16_ccitt(const uint8_t* data, size_t len);
+
+// Возвращает число записанных байт или 0, если не влезло.
+size_t encode_frame(const Frame& frame, uint8_t* out, size_t cap);
+
+// false — битый кадр, неверная версия или обрезанные данные.
+bool decode_frame(const uint8_t* data, size_t len, Frame& out);
+
+bool read_command_payload(const Frame& frame, CommandPayload& out);
+
+Frame make_command(uint8_t node, uint16_t seq, const CommandPayload& cmd);
+
+}  // namespace ledhub

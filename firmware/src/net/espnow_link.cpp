@@ -1,0 +1,161 @@
+// ESP-NOW транспорт: отправка, приём, прикладные ack и ретраи.
+#include "net/espnow_link.h"
+
+#include <Arduino.h>
+#include <WiFi.h>
+#include <esp_now.h>
+
+#include <cstring>
+
+#include "config.h"
+
+namespace ledhub {
+namespace {
+
+const uint8_t BROADCAST_MAC[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+
+struct Pending {
+    bool used = false;
+    uint8_t mac[6] = {};
+    uint8_t data[FRAME_MAX_SIZE] = {};
+    size_t len = 0;
+    uint8_t tries = 0;
+    uint32_t nextTryMs = 0;
+    uint16_t seq = 0;
+};
+
+EspNowLink* g_link = nullptr;
+Pending g_pending[8];
+
+void onSent(const uint8_t* /*mac*/, esp_now_send_status_t /*status*/) {
+    // Неудачу отлавливаем таймером ретраев: так проще и надёжнее при всплесках.
+}
+
+void onRecv(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
+    if (g_link == nullptr || info == nullptr || data == nullptr || len <= 0) {
+        return;
+    }
+    Frame frame;
+    if (!decode_frame(data, static_cast<size_t>(len), frame)) {
+        return;
+    }
+    g_link->handleIncoming(frame, info->src_addr, static_cast<const int8_t>(info->rx_ctrl ? info->rx_ctrl->rssi : 0));
+}
+
+}  // namespace
+
+bool EspNowLink::begin(uint8_t channel) {
+    g_link = this;
+    if (esp_now_init() != ESP_OK) {
+        return false;
+    }
+    esp_now_register_send_cb(onSent);
+    esp_now_register_recv_cb(onRecv);
+    ready_ = true;
+    (void)channel;
+    return true;
+}
+
+void EspNowLink::stop() {
+    if (ready_) {
+        esp_now_unregister_recv_cb();
+        esp_now_unregister_send_cb();
+        esp_now_deinit();
+        ready_ = false;
+    }
+    if (g_link == this) {
+        g_link = nullptr;
+    }
+}
+
+bool EspNowLink::send(const uint8_t mac[6], const Frame& frame, bool wantAck) {
+    if (!ready_ || mac == nullptr) {
+        return false;
+    }
+    if (!esp_now_is_peer_exist(mac)) {
+        esp_now_peer_info_t peer = {};
+        std::memcpy(peer.peer_addr, mac, 6);
+        peer.channel = 0;
+#ifdef ROLE_GATEWAY
+        peer.ifidx = WIFI_IF_AP;
+#else
+        peer.ifidx = WIFI_IF_STA;
+#endif
+        peer.encrypt = false;
+        if (esp_now_add_peer(&peer) != ESP_OK) {
+            return false;
+        }
+    }
+
+    uint8_t buffer[FRAME_MAX_SIZE];
+    const size_t len = encode_frame(frame, buffer, sizeof(buffer));
+    if (len == 0) {
+        return false;
+    }
+    const esp_err_t err = esp_now_send(mac, buffer, len);
+    if (err != ESP_OK) {
+        return false;
+    }
+
+    if (wantAck) {
+        for (auto& slot : g_pending) {
+            if (slot.used) {
+                continue;
+            }
+            slot.used = true;
+            std::memcpy(slot.mac, mac, 6);
+            std::memcpy(slot.data, buffer, len);
+            slot.len = len;
+            slot.tries = 1;
+            slot.nextTryMs = millis() + 60;
+            slot.seq = frame.seq;
+            break;
+        }
+    }
+    return true;
+}
+
+bool EspNowLink::broadcast(const Frame& frame) {
+    return send(BROADCAST_MAC, frame, false);
+}
+
+void EspNowLink::setHandler(FrameHandler handler) {
+    handler_ = handler;
+}
+
+void EspNowLink::handleIncoming(const Frame& frame, const uint8_t mac[6], int8_t rssi) {
+    if (frame.type == MsgType::Ack) {
+        for (auto& slot : g_pending) {
+            if (slot.used && slot.seq == frame.seq && std::memcmp(slot.mac, mac, 6) == 0) {
+                slot.used = false;
+                break;
+            }
+        }
+        return;
+    }
+    if (handler_ != nullptr) {
+        handler_(frame, mac, rssi);
+    }
+}
+
+void EspNowLink::loop() {
+    const uint32_t now = millis();
+    for (auto& slot : g_pending) {
+        if (!slot.used || now < slot.nextTryMs) {
+            continue;
+        }
+        if (slot.tries >= ESPNOW_RETRIES) {
+            slot.used = false;
+            continue;
+        }
+        esp_now_send(slot.mac, slot.data, slot.len);
+        ++slot.tries;
+        slot.nextTryMs = now + 80;
+    }
+}
+
+bool EspNowLink::ready() const {
+    return ready_;
+}
+
+}  // namespace ledhub

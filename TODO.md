@@ -22,8 +22,10 @@
 
 ## Прошивка: мастер + узлы (ESP-NOW)
 
-- [ ] Роли сборки: `ROLE_GATEWAY` (USB, SoftAP, HTTP/WS, ESP-NOW; BLE выключен) и `ROLE_NODE` (BLE-ленты + ESP-NOW)
-- [ ] Общий кадр ESP-NOW: version, type, node_id, seq, len, payload, CRC16
+- [x] Каркас: `src/config.h`, `common.h`, `proto/frame.*` (CRC16), `net/espnow_link.*`, `net/registry.*`, `main.cpp`
+- [x] `proto/serial_proto.*` — разбор команд и `[STATUS]`/JSON (с регрессией по префиксам, правится)
+- [ ] `led/lednetwf.*` — BLE-драйвер лент (в работе)
+- [ ] Сборка `pio run -e gateway/-e node` без ошибок
 - [ ] Прикладной ACK + 2-3 ретрая с backoff, дедуп по seq
 - [ ] **Автопоиск плат: ESP сама находит узлы и подключается**
   - [ ] Мастер раз в 1-2 с рассылает broadcast `HELLO` (версия протокола, роль, канал)
@@ -38,6 +40,11 @@
 - [ ] Шифрование ESP-NOW: PMK + LMK из общего ключа
 - [ ] Веб-мастер: SoftAP (WPA2), HTTP + WebSocket, страница управления, токен на WS
 - [ ] OTA узлов через Wi-Fi мастера (HTTP Update)
+
+## CSI-детекция движения (ОТЛОЖЕНО)
+
+- [x] ~~Интеграция CSI~~ — отложено по решению пользователя
+- [x] Платы COM5/COM6 остаются как есть, дампы в `backups/`
 
 ## Прочее
 
