@@ -39,6 +39,13 @@ bool g_haveMaster = false;
 
 // ---------- общие помощники ----------
 
+uint8_t clampBright(int value) {
+    if (value < 0) {
+        return 0;
+    }
+    return value > 100 ? 100 : static_cast<uint8_t>(value);
+}
+
 void sendAck(const uint8_t mac[6], uint16_t seq) {
     Frame ack;
     ack.type = MsgType::Ack;
@@ -89,7 +96,7 @@ void applyLocal(const CommandPayload& cmd) {
                 g_strips.setRgb(index, state.rgb);
                 break;
             case CmdKind::Bright:
-                state.bright = cmd.a > 100 ? 100 : cmd.a;
+                state.bright = clampBright(cmd.a);
                 g_strips.setBright(index, state.bright);
                 break;
             case CmdKind::Cct:
@@ -144,7 +151,7 @@ void handleLocalSerial(const SerialCommand& cmd) {
             break;
         case SerialKind::Bright:
             wire.kind = CmdKind::Bright;
-            wire.a = static_cast<uint8_t>(cmd.value);
+            wire.a = clampBright(cmd.value);
             applyLocal(wire);
             Serial.println("[OK] bri");
             break;
@@ -167,6 +174,57 @@ void handleLocalSerial(const SerialCommand& cmd) {
             break;
         case SerialKind::Help:
             Serial.println("[HELP] on/off, rgb R G B, bri 0..100, status, ping, ver, reboot");
+            break;
+        case SerialKind::Baud:
+            if (cmd.value >= 9600 && cmd.value <= static_cast<int>(MAX_BAUD)) {
+                g_prefs.putUInt("baud", static_cast<uint32_t>(cmd.value));
+                Serial.flush();
+                delay(20);
+                Serial.updateBaudRate(static_cast<uint32_t>(cmd.value));
+                Serial.printf("[BAUD] OK %d\n", cmd.value);
+            } else {
+                Serial.printf("[ERR] baud должен быть 9600..%lu\n", MAX_BAUD);
+            }
+            break;
+        case SerialKind::Scan:
+            g_strips.requestScan(BLE_SCAN_DURATION_MS);
+            Serial.println("[SCAN] Принудительный поиск запущен");
+            Serial.println("[OK] scan");
+            break;
+        case SerialKind::MacShow: {
+            char mac[18];
+            Serial.print("[MAC]");
+            for (int index = 1; index <= STRIP_COUNT; ++index) {
+                g_strips.getMac(index, mac, sizeof(mac));
+                Serial.printf(" #%d=%s", index, mac);
+            }
+            Serial.println();
+            break;
+        }
+        case SerialKind::MacSet: {
+            const int slot = cmd.strip >= 1 && cmd.strip <= STRIP_COUNT ? cmd.strip : 1;
+            if (g_strips.setMac(slot, cmd.mac)) {
+                Serial.printf("[MAC] #%d=%s\n", slot, cmd.mac);
+                Serial.println("[OK] mac");
+            } else {
+                Serial.println("[ERR] mac: неверный адрес");
+            }
+            break;
+        }
+        case SerialKind::MacReset: {
+            char mac[18];
+            g_strips.getMac(1, mac, sizeof(mac));
+            Serial.printf("[MAC] reset #1=%s #2=%s\n", mac, mac);
+            Serial.println("[OK] mac reset");
+            break;
+        }
+        case SerialKind::ModeToggle:
+        case SerialKind::ModeAlt:
+        case SerialKind::ModeStd:
+            Serial.println("[ERR] mode: не поддерживается в этой прошивке");
+            break;
+        case SerialKind::NodeList:
+            Serial.printf("[NODES] локальный узел id=%u\n", g_selfId);
             break;
         default:
             break;
@@ -223,7 +281,7 @@ void handleGatewaySerial(const SerialCommand& cmd) {
             break;
         case SerialKind::Bright:
             wire.kind = CmdKind::Bright;
-            wire.a = static_cast<uint8_t>(cmd.value);
+            wire.a = clampBright(cmd.value);
             if (cmd.node > 0) {
                 routeCommand(static_cast<uint8_t>(cmd.node), wire);
             } else {
@@ -242,7 +300,7 @@ void handleGatewaySerial(const SerialCommand& cmd) {
             }
             char buf[512];
             format_status_json(buf, sizeof(buf), strips, g_stripOnline, NEGOTIATED_BAUD, millis(),
-                               static_cast<uint32_t>(ESP.getFreeHeap()));
+                               static_cast<uint32_t>(ESP.getFreeHeap()), "ALT");
             Serial.println(buf);
             break;
         }
@@ -285,6 +343,32 @@ void handleGatewaySerial(const SerialCommand& cmd) {
 }
 
 #endif
+
+void onButtonShort() {
+#ifdef ROLE_NODE
+    const bool newPower = !g_strips.state(1).power;
+    for (int index = 1; index <= STRIP_COUNT; ++index) {
+        g_strips.state(index).power = newPower;
+        g_strips.setPower(index, newPower);
+        if (newPower) {
+            g_strips.applyState(index);
+        }
+    }
+    sendStatusToMaster();
+    Serial.printf("-> [BUTTON] Нажатие: подсветка %s\n", newPower ? "ВКЛ" : "ВЫКЛ");
+#else
+    Serial.println("-> [BUTTON] Нажатие на шлюзе игнорируется");
+#endif
+}
+
+void onButtonLong() {
+#ifdef ROLE_NODE
+    g_strips.requestScan(BLE_SCAN_DURATION_MS);
+    Serial.println("-> [BUTTON] Долгое нажатие: переподключение лент");
+#else
+    Serial.println("-> [BUTTON] Долгое нажатие на шлюзе игнорируется");
+#endif
+}
 
 void handleFrame(const Frame& frame, const uint8_t mac[6], int8_t rssi) {
     if (g_registry.handle(frame, mac, rssi)) {
@@ -344,6 +428,80 @@ void pollSerial() {
     }
 }
 
+// ---------- кнопка и индикатор ----------
+
+constexpr uint32_t DEBOUNCE_MS = 50;
+constexpr uint32_t LONG_PRESS_MS = 1500;
+constexpr uint32_t LED_REFRESH_MS = 500;
+
+int g_buttonLast = HIGH;
+int g_buttonStable = HIGH;
+uint32_t g_buttonChangedMs = 0;
+uint32_t g_buttonDownMs = 0;
+bool g_longHandled = false;
+uint32_t g_lastLedMs = 0;
+
+void onButtonShort();
+void onButtonLong();
+
+void pollButton() {
+    const int level = digitalRead(BUTTON_PIN);
+    const uint32_t now = millis();
+    if (level != g_buttonLast) {
+        g_buttonLast = level;
+        g_buttonChangedMs = now;
+    }
+
+    if (level != g_buttonStable && now - g_buttonChangedMs > DEBOUNCE_MS) {
+        g_buttonStable = level;
+        if (level == LOW) {
+            g_buttonDownMs = now;
+            g_longHandled = false;
+        } else {
+            if (!g_longHandled && g_buttonDownMs != 0) {
+                onButtonShort();
+            }
+            g_buttonDownMs = 0;
+        }
+    }
+
+    if (g_buttonStable == LOW && !g_longHandled && g_buttonDownMs != 0 &&
+        now - g_buttonDownMs > LONG_PRESS_MS) {
+        g_longHandled = true;
+        onButtonLong();
+    }
+}
+
+void updateStatusLed() {
+    const uint32_t now = millis();
+    if (now - g_lastLedMs < LED_REFRESH_MS) {
+        return;
+    }
+    g_lastLedMs = now;
+    size_t online = 0;
+#ifdef ROLE_NODE
+    for (int index = 1; index <= STRIP_COUNT; ++index) {
+        if (g_strips.isOnline(index)) {
+            ++online;
+        }
+    }
+#else
+    online = g_registry.onlineCount();
+#endif
+    uint8_t r = 255, g = 0, b = 0;
+    if (online >= STRIP_COUNT) {
+        r = 0;
+        g = 255;
+        b = 0;
+    } else if (online > 0) {
+        r = 255;
+        g = 170;
+        b = 0;
+    }
+    neopixelWrite(STATUS_LED_PIN_1, r, g, b);
+    neopixelWrite(STATUS_LED_PIN_2, r, g, b);
+}
+
 void setupRadio() {
 #ifdef ROLE_GATEWAY
     WiFi.mode(WIFI_AP);
@@ -360,7 +518,13 @@ void setupRadio() {
 
 void setup() {
     g_prefs.begin("ledhub", false);
-    const uint32_t baud = g_prefs.getUInt("baud", DEFAULT_BAUD);
+    pinMode(BUTTON_PIN, INPUT_PULLUP);
+    uint32_t baud = g_prefs.getUInt("baud", DEFAULT_BAUD);
+    if (digitalRead(BUTTON_PIN) == LOW) {
+        // Кнопка зажата при старте — аварийный возврат к 115200.
+        baud = DEFAULT_BAUD;
+        g_prefs.putUInt("baud", baud);
+    }
     Serial.begin(baud);
     delay(50);
 
@@ -386,6 +550,8 @@ void loop() {
     pollSerial();
     g_link.loop();
     g_registry.loop(millis());
+    pollButton();
+    updateStatusLed();
 
 #ifdef ROLE_NODE
     g_strips.loop();

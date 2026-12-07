@@ -126,11 +126,9 @@ bool parse_serial_line(const char* line, SerialCommand& out) {
     const char* p = skip_spaces(buf);
     if (*p == '\0') return false;
 
-    // Маршрутизация: "node <id> " или обратно совместимое "<id> " (1..8).
-    if (!take_node_prefix(&p, &out.node)) {
-        const int node = take_number_prefix(&p, 8);
-        if (node != 0) out.node = node;
-    }
+    // Маршрутизация только явная: "node <id> " (1..8).
+
+    take_node_prefix(&p, &out.node);
 
     // Полоса после маршрута: "1 " или "2 ".
     const int strip = take_number_prefix(&p, 2);
@@ -232,15 +230,17 @@ void format_status(char* out, size_t cap,
 
 void format_status_json(char* out, size_t cap,
                         const StripState* strips, const bool* online,
-                        uint32_t baud, uint32_t uptimeMs, uint32_t heap) {
+                        uint32_t baud, uint32_t uptimeMs, uint32_t heap,
+                        const char* mode) {
     if (out == nullptr || cap == 0) return;
+    const char* mode_str = (mode != nullptr) ? mode : "ALT";
 
-    // В сигнатуре нет режима, MAC и RSSI: подставляем нейтральные значения,
+    // В сигнатуре нет MAC и RSSI: подставляем нейтральные значения,
     // чтобы сохранить прежнюю форму JSON для веб-интерфейса.
     int n = std::snprintf(out, cap,
-                          "{\"type\":\"status\",\"fw\":\"%s\",\"mode\":\"STD\","
+                          "{\"type\":\"status\",\"fw\":\"%s\",\"mode\":\"%s\","
                           "\"baud\":%lu,\"uptime\":%lu,\"heap\":%lu,\"strips\":[",
-                          FW_VERSION,
+                          FW_VERSION, mode_str,
                           static_cast<unsigned long>(baud),
                           static_cast<unsigned long>(uptimeMs / 1000u),
                           static_cast<unsigned long>(heap));
