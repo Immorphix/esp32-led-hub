@@ -238,6 +238,7 @@ class LEDHubGUI:
         # Флаги
         self.motion_anim_id = None
         self.motion_anim_active = False
+        self.found_devices = []  # список dict: {'mac':..., 'name':..., 'rssi':...}
         self.voice_anim_id = None
         self._restoring = False 
         self.updating_ui = False
@@ -392,17 +393,6 @@ class LEDHubGUI:
         self.lbl_last_cmd = ttk.Label(voice_frame, text="Последняя команда: —", foreground="#888888")
         self.lbl_last_cmd.pack(anchor=tk.W)
 
-        names_frame = ttk.LabelFrame(self.tab_control, text=" Названия лент (голосовые триггеры) ", padding=10)
-        names_frame.pack(fill=tk.X, padx=10, pady=5)
-        self.names_inner_frame = ttk.Frame(names_frame)
-        self.names_inner_frame.pack(fill=tk.X, pady=2)
-        self.name_row_widgets = []
-        self.name_vars = []
-        self._rebuild_name_rows()
-        ttk.Button(names_frame, text="💾 Сохранить названия", command=self.apply_strip_names).pack(fill=tk.X, pady=(6, 0), anchor=tk.W)
-        ttk.Label(names_frame, text="Скажите: «включи <название>» — сработает лента с этим именем",
-                  foreground="#888888", font=("Segoe UI", 8)).pack(anchor=tk.W, pady=(4, 0))
-
         control_frame = ttk.LabelFrame(self.tab_control, text=" Управление ", padding=10)
         control_frame.pack(fill=tk.X, padx=10, pady=5)
         ttk.Checkbutton(control_frame, text="Питание ВКЛ", variable=self.power_var, command=self.send_power_state).pack(anchor=tk.W)
@@ -463,7 +453,45 @@ class LEDHubGUI:
         # ================= ВКЛАДКА 2: СЦЕНАРИИ =================
         self.tab_scenarios = ttk.Frame(self.notebook)
         self.notebook.add(self.tab_scenarios, text=" Настройка сценариев ")
-        
+
+        self.tab_devices = ttk.Frame(self.notebook)
+        self.notebook.add(self.tab_devices, text=" Устройства ")
+
+        names_frame = ttk.LabelFrame(self.tab_devices, text=" Названия лент (голосовые триггеры) ", padding=10)
+        names_frame.pack(fill=tk.X, padx=10, pady=5)
+        self.names_inner_frame = ttk.Frame(names_frame)
+        self.names_inner_frame.pack(fill=tk.X, pady=2)
+        self.name_row_widgets = []
+        self.name_vars = []
+        self._rebuild_name_rows()
+        ttk.Button(names_frame, text="💾 Сохранить названия", command=self.apply_strip_names).pack(fill=tk.X, pady=(6, 0), anchor=tk.W)
+        ttk.Label(names_frame, text="Скажите: «включи <название>» — сработает лента с этим именем",
+                  foreground="#888888", font=("Segoe UI", 8)).pack(anchor=tk.W, pady=(4, 0))
+
+        devices_frame = ttk.LabelFrame(self.tab_devices, text="Поиск и подключение устройств", padding=10)
+        devices_frame.pack(fill=tk.X, padx=10, pady=5)
+
+        btns = ttk.Frame(devices_frame)
+        btns.pack(fill=tk.X, pady=(0, 6))
+        ttk.Button(btns, text="🔍 Сканировать BLE", command=self.scan_devices).pack(side=tk.LEFT, padx=(0, 6))
+        ttk.Button(btns, text="ℹ Статус (JSON)", command=self.request_status_json).pack(side=tk.LEFT, padx=(0, 6))
+        ttk.Button(btns, text="Очистить", command=self.clear_devices_log).pack(side=tk.LEFT)
+
+        self.devices_text = tk.Text(devices_frame, height=8, bg="#2d2d2d", fg="#aaaaaa", font=("Consolas", 9), state=tk.DISABLED)
+        self.devices_text.pack(fill=tk.BOTH, expand=True)
+
+        found_frame = ttk.Frame(devices_frame)
+        found_frame.pack(fill=tk.X, pady=(8, 0))
+        ttk.Label(found_frame, text="Найденные устройства (MAC):").pack(side=tk.LEFT)
+        self.found_combo = ttk.Combobox(found_frame, state="readonly", width=36)
+        self.found_combo.pack(side=tk.LEFT, padx=6)
+
+        bind_frame = ttk.Frame(devices_frame)
+        bind_frame.pack(fill=tk.X, pady=(6, 0))
+        ttk.Button(bind_frame, text="Привязать к Ленте #1", command=lambda: self.bind_found_device(1)).pack(side=tk.LEFT, padx=(0, 6))
+        ttk.Button(bind_frame, text="Привязать к Ленте #2", command=lambda: self.bind_found_device(2)).pack(side=tk.LEFT, padx=(0, 6))
+        ttk.Button(bind_frame, text="Показать MAC", command=self.request_mac_show).pack(side=tk.LEFT)
+
         motion_frame = ttk.LabelFrame(self.tab_scenarios, text=" Датчик Движения (PIR) ", padding=10)
         motion_frame.pack(fill=tk.X, padx=10, pady=10)
 
@@ -1682,6 +1710,75 @@ class LEDHubGUI:
         self._baud_raise_failed = True
         self.log(f"⚠️ Переподключаюсь на {NEGOTIATED_BAUD} бод...")
 
+    def _on_found_device(self, mac, rssi=None, name=""):
+        def _do():
+            mac = (mac or "").strip().lower()
+            if not mac:
+                return
+            for d in self.found_devices:
+                if d.get('mac') == mac:
+                    d['rssi'] = rssi
+                    d['name'] = name
+                    break
+            else:
+                self.found_devices.append({'mac': mac, 'rssi': rssi, 'name': name})
+            values = [f"{d['mac']}  ({d.get('rssi','?')} dBm)  {d.get('name','')}".strip() for d in self.found_devices]
+            if hasattr(self, 'found_combo'):
+                self.found_combo['values'] = values
+                if values and not self.found_combo.get():
+                    self.found_combo.current(len(values)-1)
+        try:
+            self.root.after(0, _do)
+        except Exception:
+            pass
+
+    def bind_found_device(self, slot):
+        if not hasattr(self, 'found_combo'):
+            return
+        sel = self.found_combo.get().strip()
+        if not sel:
+            self._devices_log("[UI] Сначала выбери устройство из списка")
+            return
+        mac = sel.split()[0].strip()
+        self._devices_log(f"[UI] Привязка {mac} -> слот #{slot}")
+        self.send_raw(f"mac {slot} {mac}")
+
+    def request_mac_show(self):
+        self._devices_log("[UI] Запрос MAC...")
+        self.send_raw("mac show")
+
+    def _devices_log(self, text):
+        def _do():
+            try:
+                if not hasattr(self, 'devices_text'):
+                    return
+                self.devices_text.config(state=tk.NORMAL)
+                self.devices_text.insert(tk.END, text + "\n")
+                self.devices_text.see(tk.END)
+                self.devices_text.config(state=tk.DISABLED)
+            except Exception:
+                pass
+        try:
+            self.root.after(0, _do)
+        except Exception:
+            pass
+
+    def scan_devices(self):
+        self._devices_log("[UI] Запрос BLE-сканирования...")
+        self.send_raw("scan")
+
+    def request_status_json(self):
+        self._devices_log("[UI] Запрос status json...")
+        self.send_raw("status json")
+
+    def clear_devices_log(self):
+        try:
+            self.devices_text.config(state=tk.NORMAL)
+            self.devices_text.delete("1.0", tk.END)
+            self.devices_text.config(state=tk.DISABLED)
+        except Exception:
+            pass
+
     def send_raw(self, cmd):
         with self.lock:
             if self.connected and self.ser:
@@ -1762,10 +1859,30 @@ class LEDHubGUI:
     def parse_line(self, line):
         if line and not line.startswith("[STATUS]"):
             debug_log("BOARD", line)
+
+        # строки для вкладки "Устройства"
+        if line.startswith("[FOUND]"):
+            # формат: [FOUND] <idx> <mac> <rssi> <name...>
+            parts = line.split()
+            if len(parts) >= 4:
+                mac = parts[2]
+                try:
+                    rssi = int(parts[3])
+                except Exception:
+                    rssi = None
+                name = " ".join(parts[4:]) if len(parts) > 4 else ""
+                self._on_found_device(mac, rssi, name)
+            self._devices_log(line)
+        if line.startswith("[SCAN]") or line.startswith("[MAC]") or line.startswith("[INFO]") or line.startswith("[PONG]") or line.startswith("[BLE]"):
+            self._devices_log(line)
+        elif line.startswith("{") and '"type"' in line:
+            self._devices_log(line)
+
         if line.startswith("[STATUS]"):
-            s1 = "ONLINE" if "#1: ONLINE" in line else "OFFLINE"
-            s2 = "ONLINE" if "#2: ONLINE" in line else "OFFLINE"
-            self.root.after(0, self.update_status_ui, s1, s2)
+            p1 = "#1: ONLINE" in line
+            p2 = "#2: ONLINE" in line
+            self.root.after(0, self.update_status_ui, "ONLINE" if p1 else "OFFLINE", "ONLINE" if p2 else "OFFLINE")
+            self._devices_log(line)
         
         elif "-> [BUTTON] Нажатие: подсветка ВКЛ" in line:
             self.log("🔘 Физическая кнопка нажата (ВКЛ). Возврат к ручным настройкам.")
