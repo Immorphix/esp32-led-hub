@@ -27,7 +27,7 @@ struct Pending {
 EspNowLink* g_link = nullptr;
 Pending g_pending[8];
 
-void onSent(const uint8_t* /*mac*/, esp_now_send_status_t /*status*/) {
+void onSent(const wifi_tx_info_t* /*info*/, esp_now_send_status_t /*status*/) {
     // Неудачу отлавливаем таймером ретраев: так проще и надёжнее при всплесках.
 }
 
