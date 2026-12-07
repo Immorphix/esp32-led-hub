@@ -65,10 +65,10 @@ def test_ui_matches_target():
     assert not scenes.ui_matches_target(1, 2)
 
 
-def test_plan_night_action_scales_color():
+def test_plan_night_action_keeps_base_color():
     action = scenes.plan_night_action(2, (255, 40, 0), 5)
     assert action.prefixes == ("2",)
-    assert action.rgb == (12, 2, 0)
+    assert action.rgb == (255, 40, 0)
     assert action.bright == 5
 
 

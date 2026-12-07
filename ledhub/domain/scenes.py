@@ -58,10 +58,8 @@ class NightAction:
 
 def plan_night_action(target: int, color: tuple[int, int, int], bright: int) -> NightAction:
     """Команды ночного режима: включить и залить цветом с яркостью."""
-    factor = max(0, min(100, int(bright))) / 100.0
-    scaled = tuple(int(channel * factor) for channel in color)  # type: ignore[assignment]
     return NightAction(
         prefixes=tuple(night_target_prefixes(int(target))),
-        rgb=scaled,
-        bright=int(bright),
+        rgb=tuple(color),  # type: ignore[arg-type]
+        bright=max(0, min(100, int(bright))),
     )
