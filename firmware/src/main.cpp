@@ -194,6 +194,7 @@ void sendStatusToMaster() {
         payload.strips[index - 1].r = state.rgb.r;
         payload.strips[index - 1].g = state.rgb.g;
         payload.strips[index - 1].b = state.rgb.b;
+        payload.strips[index - 1].ble = g_strips.isOnline(index) ? 1 : 0;
     }
     payload.uptimeSec = millis() / 1000u;
     memcpy(frame.payload, &payload, sizeof(payload));
