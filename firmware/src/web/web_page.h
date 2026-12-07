@@ -105,7 +105,8 @@ async function refresh(){
     const r = await fetch('/api/state', {cache:'no-store'});
     if(!r.ok) throw new Error(r.status);
     const j = await r.json();
-    $('#meta').textContent = 'uptime ' + (j.uptime || 0) + ' c · heap ' + Math.round((j.heap || 0)/1024) + ' КБ · узлов ' + (j.nodes || []).length;
+    const lan = j.sta_ip && j.sta_ip !== '0.0.0.0' ? ' · LAN ' + j.sta_ip : '';
+    $('#meta').textContent = 'uptime ' + (j.uptime || 0) + ' c · heap ' + Math.round((j.heap || 0)/1024) + ' КБ · узлов ' + (j.nodes || []).length + lan;
     const ae = document.activeElement;
     const editing = ae && ae.tagName === 'INPUT' && ae.closest('#nodes');
     if (!editing) {

@@ -98,6 +98,36 @@ void normalize_mac(const char* src, char* dst) {
     dst[17] = '\0';
 }
 
+bool starts_with_ci(const char* s, const char* prefix) {
+    while (*prefix != '\0') {
+        if (ascii_lower(*s) != ascii_lower(*prefix)) return false;
+        ++s;
+        ++prefix;
+    }
+    return true;
+}
+
+bool equals_ci(const char* s, const char* word) {
+    while (*s != '\0' && *word != '\0') {
+        if (ascii_lower(*s) != ascii_lower(*word)) return false;
+        ++s;
+        ++word;
+    }
+    return *s == '\0' && *word == '\0';
+}
+
+// Копирует значение Wi-Fi без хвостовых пробелов (регистр сохраняется).
+bool copy_wifi_value(const char* src, char* dst, size_t cap) {
+    size_t len = std::strlen(src);
+    while (len > 0 && (src[len - 1] == ' ' || src[len - 1] == '\t')) {
+        --len;
+    }
+    if (len == 0 || len >= cap) return false;
+    std::memcpy(dst, src, len);
+    dst[len] = '\0';
+    return true;
+}
+
 // Сколько байт реально записано после snprintf (с учётом обрезки).
 size_t written_len(int n, size_t cap) {
     if (n <= 0) return 0;
@@ -125,6 +155,43 @@ bool parse_serial_line(const char* line, SerialCommand& out) {
 
     const char* p = skip_spaces(buf);
     if (*p == '\0') return false;
+
+    // Wi-Fi: значение сохраняет регистр, поэтому разбираем исходную строку.
+    if (starts_with(p, "wifi")) {
+        const char* raw = line;
+        while (*raw == ' ' || *raw == '\t') ++raw;
+        if (!starts_with_ci(raw, "wifi")) return false;
+        const char* arg = raw + 4;
+        while (*arg == ' ') ++arg;
+
+        if (equals_ci(arg, "off")) {
+            out.kind = SerialKind::WifiOff;
+            return true;
+        }
+        if (*arg == '\0') {
+            out.kind = SerialKind::WifiStatus;
+            return true;
+        }
+        if (starts_with_ci(arg, "ssid") && (arg[4] == ' ' || arg[4] == '\0')) {
+            arg += 4;
+            while (*arg == ' ') ++arg;
+            if (!copy_wifi_value(arg, out.ssid, sizeof(out.ssid))) return false;
+            out.kind = SerialKind::WifiSsid;
+            return true;
+        }
+        if (starts_with_ci(arg, "pass") && (arg[4] == ' ' || arg[4] == '\0')) {
+            arg += 4;
+            while (*arg == ' ') ++arg;
+            if (!copy_wifi_value(arg, out.pass, sizeof(out.pass))) return false;
+            out.kind = SerialKind::WifiPass;
+            return true;
+        }
+        if (equals_ci(arg, "status")) {
+            out.kind = SerialKind::WifiStatus;
+            return true;
+        }
+        return false;
+    }
 
     // Маршрутизация только явная: "node <id> " (1..8).
 
@@ -278,18 +345,19 @@ void format_status_json(char* out, size_t cap,
 
 void format_gateway_status_json(char* out, size_t cap, const NodeRegistry& registry,
                                 uint32_t baud, uint32_t nowMs, uint32_t heap,
-                                const char* mode) {
+                                const char* mode, const char* staIp) {
     if (out == nullptr || cap == 0) return;
     const char* modeStr = (mode != nullptr) ? mode : "ALT";
 
     int n = std::snprintf(out, cap,
                           "{\"type\":\"status\",\"role\":\"gateway\",\"fw\":\"%s\","
                           "\"mode\":\"%s\",\"baud\":%lu,\"uptime\":%lu,\"heap\":%lu,"
-                          "\"nodes\":[",
+                          "\"sta_ip\":\"%s\",\"nodes\":[",
                           FW_VERSION, modeStr,
                           static_cast<unsigned long>(baud),
                           static_cast<unsigned long>(nowMs / 1000u),
-                          static_cast<unsigned long>(heap));
+                          static_cast<unsigned long>(heap),
+                          (staIp != nullptr) ? staIp : "");
     size_t used = written_len(n, cap);
 
     bool firstNode = true;
