@@ -93,3 +93,20 @@ def test_parse_cycle_uses_second_color():
 
 def test_parse_ignores_background_phrase():
     assert nlu.parse_command("как дела", ["коридор"]).is_empty
+
+
+@pytest.mark.parametrize(
+    "phrase, duration",
+    [
+        ("затухание через две минуты", 120),
+        ("потухни через минуту", 60),
+        ("затухни через десять секунд", 10),
+    ],
+)
+def test_gate_accepts_fade_phrases(phrase, duration):
+    """Гейт не должен отбрасывать фразы, которые parse_command разбирает как fade."""
+    names = ["коридор", "спальня"]
+    assert nlu.looks_like_voice_command(phrase, names), phrase
+    cmd = nlu.parse_command(phrase, names)
+    assert kinds(cmd) == ["fade"], phrase
+    assert cmd.actions[0].params["duration"] == duration, phrase

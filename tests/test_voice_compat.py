@@ -51,6 +51,18 @@ PHRASES = [
 ]
 
 
+# Намеренные расхождения со старым led_hub.py: его гейт не знает корней
+# "затухан"/"затухн"/"потухн" и отбрасывает фразы, которые nlu.py разбирает.
+KNOWN_DIVERGENCES = {
+    "затухание через две минуты": {
+        "brightness": None,
+        "color": None,
+        "fade": ((1, 2, 3), 120),
+        "cycle": None,
+    },
+}
+
+
 class Var:
     def __init__(self, value):
         self.value = value
@@ -164,8 +176,31 @@ def test_new_parser_matches_old_behavior(phrase, monkeypatch):
     else:
         cmd = nlu.VoiceCommand(phrase, nlu.normalize_text(phrase), 0, (), ())
 
+    expected = KNOWN_DIVERGENCES.get(phrase)
+    if expected is not None:
+        # Известное расхождение: старый код отбрасывал фразу гейтом,
+        # новый разбирает её. Фиксируем оба результата.
+        assert old_semantics(fake) == {
+            "brightness": None,
+            "color": None,
+            "fade": None,
+            "cycle": None,
+        }, f"phrase={phrase!r}"
+        assert new_semantics(cmd) == expected, f"phrase={phrase!r}"
+        return
+
     assert new_semantics(cmd) == old_semantics(fake), f"phrase={phrase!r}"
 
     old_off = fake.power_var.get() is False and any(c[0] == "power" for c in fake.calls)
     if cmd.actions and not cmd.actions[-1].kind in ("fade", "cycle"):
         assert (cmd.actions[-1].kind == "power_off") == old_off, phrase
+
+
+def test_known_divergences_stay_real(monkeypatch):
+    monkeypatch.setattr(led_hub, "debug_log", lambda *a, **k: None)
+    for phrase in KNOWN_DIVERGENCES:
+        assert phrase in PHRASES
+        fake = FakeGUI(NAMES)
+        fake.process_voice_command(phrase)
+        assert not fake.looks_like_voice_command(phrase), phrase
+        assert nlu.looks_like_voice_command(phrase, NAMES), phrase
