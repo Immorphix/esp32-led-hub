@@ -43,3 +43,8 @@ publish/
 vosk-model-small-ru-0.22/
 led_hub_config.json
 *.spec.bak
+
+# Local build dumps / manual backups (not source)
+build_fw/
+backups/
+*.part

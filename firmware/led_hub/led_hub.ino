@@ -1,7 +1,7 @@
 /*
  * ESP32-S3 LED HUB — управление двумя лентами LEDnetWF по BLE.
  *
- * FW 1.2.0:
+ * FW 1.3.0:
  *  - неблокирующее сканирование BLE (Serial остаётся отзывчивым);
  *  - неблокирующий построчный разбор команд;
  *  - ранний [READY] для автоопределения платы приложением;
@@ -15,9 +15,10 @@
 #include <Arduino.h>
 #include <NimBLEDevice.h>
 #include <Preferences.h>
+#include <ctype.h>
 #include <atomic>
 
-#define FW_VERSION "1.2.0"
+#define FW_VERSION "1.3.0"
 
 // Пины встроенного адресного RGB-светодиода на разных ревизиях ESP32-S3
 #define RGB_PIN_1 48
@@ -33,9 +34,14 @@
 #define MAX_BAUD 2000000UL
 
 // Точные MAC-адреса лент LEDnetWF
-const char* STRIP_MACS[2] = {
+// MAC-адреса LEDnetWF (дефолты, можно переопределить через NVS командами mac)
+const char* STRIP_MAC_DEFAULTS[2] = {
   "e4:98:bb:79:65:17", // Лента #1
   "e4:98:bb:3d:af:aa"  // Лента #2
+};
+char stripMacs[2][18] = {
+  "e4:98:bb:79:65:17",
+  "e4:98:bb:3d:af:aa"
 };
 
 static NimBLEUUID SERVICE_UUID("0000ffff-0000-1000-8000-00805f9b34fb");
@@ -180,6 +186,38 @@ void applyColor(int idx) {
 
 // ================= СОСТОЯНИЕ И NVS =================
 
+bool isValidMac(const char* s) {
+  if (!s) return false;
+  if (strlen(s) != 17) return false;
+  for (int i = 0; i < 17; i++) {
+    if (i % 3 == 2) { if (s[i] != ':') return false; }
+    else if (!isxdigit((unsigned char)s[i])) return false;
+  }
+  return true;
+}
+
+void normalizeMac(const char* in, char out[18]) {
+  for (int i = 0; i < 17 && in[i]; i++) {
+    char c = in[i];
+    out[i] = (c >= 'A' && c <= 'F') ? (char)(c - 'A' + 'a') : c;
+  }
+  out[17] = 0;
+}
+
+void saveMacs() {
+  prefs.putString("mac0", stripMacs[0]);
+  prefs.putString("mac1", stripMacs[1]);
+}
+
+void loadMacs() {
+  String m0 = prefs.getString("mac0", STRIP_MAC_DEFAULTS[0]);
+  String m1 = prefs.getString("mac1", STRIP_MAC_DEFAULTS[1]);
+  if (m0.length() == 17 && isValidMac(m0.c_str())) normalizeMac(m0.c_str(), stripMacs[0]);
+  else normalizeMac(STRIP_MAC_DEFAULTS[0], stripMacs[0]);
+  if (m1.length() == 17 && isValidMac(m1.c_str())) normalizeMac(m1.c_str(), stripMacs[1]);
+  else normalizeMac(STRIP_MAC_DEFAULTS[1], stripMacs[1]);
+}
+
 void saveState() {
   prefs.putBool("alt", useAltProtocol);
   prefs.putBool("p0", strips[0].power);
@@ -195,6 +233,7 @@ void saveState() {
 }
 
 void loadState() {
+  loadMacs();
   useAltProtocol = prefs.getBool("alt", true);
   for (int i = 0; i < 2; i++) {
     const char* pKey = (i == 0) ? "p0" : "p1";
@@ -227,12 +266,51 @@ public:
   }
 };
 
+struct FoundDevice {
+  char mac[18];
+  char name[32];
+  int rssi;
+};
+
+static FoundDevice foundDevices[12];
+static int foundCount = 0;
+
+static void resetFoundDevices() {
+  foundCount = 0;
+  for (int i = 0; i < 12; i++) { foundDevices[i].mac[0] = 0; foundDevices[i].name[0] = 0; foundDevices[i].rssi = -127; }
+}
+
+static bool isFoundDevice(const char* mac) {
+  for (int i = 0; i < foundCount; i++) {
+    if (strcmp(foundDevices[i].mac, mac) == 0) return true;
+  }
+  return false;
+}
+
+static void rememberFoundDevice(const char* mac, const char* name, int rssi) {
+  if (foundCount >= 12 || isFoundDevice(mac)) return;
+  strncpy(foundDevices[foundCount].mac, mac, 17); foundDevices[foundCount].mac[17] = 0;
+  strncpy(foundDevices[foundCount].name, name ? name : "", 31); foundDevices[foundCount].name[31] = 0;
+  foundDevices[foundCount].rssi = rssi;
+  foundCount++;
+}
+
 class ScanCallbacks : public NimBLEScanCallbacks {
   void onResult(const NimBLEAdvertisedDevice* dev) override {
     std::string mac = dev->getAddress().toString();
 
+    bool looksLikeLed = dev->isAdvertisingService(SERVICE_UUID);
+    std::string name = dev->haveName() ? dev->getName() : std::string("");
+    if (!looksLikeLed && name.rfind("LEDnet", 0) == 0) looksLikeLed = true;
+    if (!looksLikeLed && name.rfind("IOTWF", 0) == 0) looksLikeLed = true;
+
+    if (looksLikeLed && !isFoundDevice(mac.c_str())) {
+      rememberFoundDevice(mac.c_str(), name.c_str(), dev->getRSSI());
+      Serial.printf("[FOUND] %d %s %d %s\n", foundCount, mac.c_str(), dev->getRSSI(), name.c_str());
+    }
+
     for (int i = 0; i < 2; i++) {
-      if (mac != STRIP_MACS[i]) continue;
+      if (mac != stripMacs[i]) continue;
       if (online[i].load() || connectPending[i].load()) continue;
       if (xSemaphoreTake(devsMux, pdMS_TO_TICKS(20)) != pdTRUE) return;
 
@@ -272,7 +350,7 @@ void connectSingle(int idx, NimBLEAdvertisedDevice* dev) {
   clients[idx]->setConnectTimeout(3000);
   clients[idx]->setClientCallbacks(new ClientCallbacks(idx), true);
 
-  Serial.printf("[BLE] Подключаюсь к Ленте #%d (%s)... ", idx + 1, STRIP_MACS[idx]);
+  Serial.printf("[BLE] Подключаюсь к Ленте #%d (%s)... ", idx + 1, stripMacs[idx]);
   if (clients[idx]->connect(dev)) {
     NimBLERemoteService* srv = clients[idx]->getService(SERVICE_UUID);
     if (srv != nullptr) {
@@ -332,6 +410,7 @@ void requestScan(uint32_t durationMs, bool force = false) {
   if (!force && (now - lastScanAt) < SCAN_RETRY_MS) return;
 
   lastScanAt = now;
+  resetFoundDevices();
   if (pScan->start(durationMs, false, true)) {
     Serial.printf("[AUTO] Поиск лент (%s%s)...\n",
                   !online[0].load() ? "#1 " : "",
@@ -354,6 +433,7 @@ void setPower(int target, bool on) {
   Serial.printf("-> Питание %s (цель: %s)\n", on ? "ВКЛ" : "ВЫКЛ",
                 target == -1 ? "ОБЕ" : (target == 0 ? "#1" : "#2"));
   saveState();
+  Serial.println("[OK] power");
 }
 
 void setColor(int target, uint8_t r, uint8_t g, uint8_t b) {
@@ -367,6 +447,7 @@ void setColor(int target, uint8_t r, uint8_t g, uint8_t b) {
 
   Serial.printf("-> Цвет RGB(%d, %d, %d) (цель: %s)\n", r, g, b,
                 target == -1 ? "ОБЕ" : (target == 0 ? "#1" : "#2"));
+  Serial.println("[OK] rgb");
 }
 
 void setBrightness(int target, uint8_t percent) {
@@ -381,6 +462,7 @@ void setBrightness(int target, uint8_t percent) {
   Serial.printf("-> Яркость %d%% (цель: %s)\n", percent,
                 target == -1 ? "ОБЕ" : (target == 0 ? "#1" : "#2"));
   saveState();
+  Serial.println("[OK] bri");
 }
 
 // ================= SERIAL =================
@@ -402,6 +484,36 @@ void printStatus() {
                 useAltProtocol ? "ALT" : "STD",
                 rssi[0], rssi[1],
                 strips[0].bright, strips[1].bright);
+}
+
+void printStatusJson() {
+  int rssi[2] = {-127, -127};
+  for (int i = 0; i < 2; i++) {
+    if (clients[i] != nullptr && clients[i]->isConnected()) {
+      rssi[i] = clients[i]->getRssi();
+    }
+  }
+  uint32_t configuredBaud = prefs.getUInt("baud", 115200);
+  Serial.printf("{\"type\":\"status\",\"fw\":\"%s\",\"mode\":\"%s\",\"baud\":%lu,\"uptime\":%lu,\"heap\":%u,\"strips\":[",
+                FW_VERSION,
+                useAltProtocol ? "ALT" : "STD",
+                (unsigned long)configuredBaud,
+                (unsigned long)(millis() / 1000),
+                (unsigned)ESP.getFreeHeap());
+  for (int i = 0; i < 2; i++) {
+    Serial.printf("%s{\"id\":%d,\"mac\":\"%s\",\"online\":%s,\"rssi\":%d,\"power\":%s,\"r\":%u,\"g\":%u,\"b\":%u,\"bright\":%u}",
+                  (i == 0 ? "" : ","),
+                  i + 1,
+                  stripMacs[i],
+                  online[i].load() ? "true" : "false",
+                  rssi[i],
+                  strips[i].power ? "true" : "false",
+                  (unsigned)strips[i].r,
+                  (unsigned)strips[i].g,
+                  (unsigned)strips[i].b,
+                  (unsigned)strips[i].bright);
+  }
+  Serial.println("]}");
 }
 
 void printInfo() {
@@ -457,6 +569,8 @@ void handleCommand(char* cmd) {
     if (pct < 0) pct = 0;
     if (pct > 100) pct = 100;
     setBrightness(target, (uint8_t)pct);
+  } else if (strcmp(cmd, "status json") == 0) {
+    printStatusJson();
   } else if (strcmp(cmd, "status") == 0) {
     printStatus();
   } else if (strcmp(cmd, "info") == 0) {
@@ -469,12 +583,14 @@ void handleCommand(char* cmd) {
     useAltProtocol = !useAltProtocol;
     prefs.putBool("alt", useAltProtocol);
     Serial.printf("[MODE] Протокол: %s\n", useAltProtocol ? "ALT" : "STD");
+    Serial.println("[OK] mode");
   } else if (strncmp(cmd, "mode ", 5) == 0) {
     const char* mode = cmd + 5;
     if (strcmp(mode, "alt") == 0 || strcmp(mode, "std") == 0) {
       useAltProtocol = (strcmp(mode, "alt") == 0);
       prefs.putBool("alt", useAltProtocol);
       Serial.printf("[MODE] Протокол: %s\n", useAltProtocol ? "ALT" : "STD");
+      Serial.println("[OK] mode");
     } else {
       Serial.println("[ERR] mode alt|std");
     }
@@ -488,19 +604,50 @@ void handleCommand(char* cmd) {
       Serial.flush();
       delay(20);
       Serial.updateBaudRate((unsigned long)rate);
+      Serial.println("[OK] baud");
     }
   } else if (strcmp(cmd, "scan") == 0) {
     Serial.println("[SCAN] Принудительный поиск запущен");
     lastScanAt = 0;
     resetBleLinks();
     requestScan(SCAN_DURATION_MS, true);
+    Serial.println("[OK] scan");
+  } else if (strcmp(cmd, "mac") == 0 || strcmp(cmd, "mac show") == 0) {
+    Serial.printf("[MAC] #1=%s #2=%s\n", stripMacs[0], stripMacs[1]);
+    Serial.println("[OK] mac");
+  } else if (strcmp(cmd, "mac reset") == 0) {
+    normalizeMac(STRIP_MAC_DEFAULTS[0], stripMacs[0]);
+    normalizeMac(STRIP_MAC_DEFAULTS[1], stripMacs[1]);
+    saveMacs();
+    Serial.printf("[MAC] reset #1=%s #2=%s\n", stripMacs[0], stripMacs[1]);
+    Serial.println("[OK] mac reset");
+    lastScanAt = 0;
+    resetBleLinks();
+    requestScan(SCAN_DURATION_MS, true);
+  } else if (strncmp(cmd, "mac ", 4) == 0) {
+    int idx = -1;
+    const char* arg = cmd + 4;
+    if (arg[0] == '1' && arg[1] == ' ') { idx = 0; arg += 2; }
+    else if (arg[0] == '2' && arg[1] == ' ') { idx = 1; arg += 2; }
+    if (idx < 0 || !isValidMac(arg)) {
+      Serial.println("[ERR] mac: use 'mac show' | 'mac 1 AA:BB:CC:DD:EE:FF' | 'mac 2 ...' | 'mac reset'");
+    } else {
+      normalizeMac(arg, stripMacs[idx]);
+      saveMacs();
+      Serial.printf("[MAC] #%d=%s\n", idx + 1, stripMacs[idx]);
+      Serial.println("[OK] mac");
+      lastScanAt = 0;
+      resetBleLinks();
+      requestScan(SCAN_DURATION_MS, true);
+    }
   } else if (strcmp(cmd, "reboot") == 0) {
     Serial.println("[REBOOT] Перезагрузка...");
     Serial.flush();
     delay(100);
+    Serial.println("[OK] reboot");
     ESP.restart();
   } else if (strcmp(cmd, "help") == 0) {
-    Serial.println("[HELP] on/off, rgb R G B, red/green/blue/white, bri 0..100, status, info, ping, ver, mode [alt|std], baud <rate>, scan, reboot, help");
+    Serial.println("[HELP] on/off, rgb R G B, red/green/blue/white, bri 0..100, status [json], info, ping, ver, mode [alt|std], baud <rate>, mac [show|1 <mac>|2 <mac>|reset], scan, reboot, help");
   } else {
     Serial.printf("[ERR] неизвестная команда: %s\n", cmd);
   }
