@@ -204,6 +204,15 @@ bool parse_serial_line(const char* line, SerialCommand& out) {
         out.kind = SerialKind::Reboot;
     } else if (equals(p, "help")) {
         out.kind = SerialKind::Help;
+    } else if (starts_with(p, "nodeid ")) {
+        const int id = std::atoi(p + 7);
+        if (id >= 1 && id <= 8) {
+            out.kind = SerialKind::SetNodeId;
+            out.value = id;
+        } else {
+            out.kind = SerialKind::Unknown;
+            return false;
+        }
     } else if (equals(p, "nodes")) {
         out.kind = SerialKind::NodeList;
     } else {
