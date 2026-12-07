@@ -48,3 +48,6 @@ led_hub_config.json
 build_fw/
 backups/
 *.part
+
+# PlatformIO
+.pio/
