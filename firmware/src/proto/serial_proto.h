@@ -54,6 +54,7 @@ void format_status(char* out, size_t cap,
 // {"type":"status",...} для веб-интерфейса.
 void format_status_json(char* out, size_t cap,
                         const StripState* strips, const bool* online,
-                        uint32_t baud, uint32_t uptimeMs, uint32_t heap);
+                        uint32_t baud, uint32_t uptimeMs, uint32_t heap,
+                        const char* mode);
 
 }  // namespace ledhub
