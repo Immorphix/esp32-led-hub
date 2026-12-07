@@ -54,6 +54,7 @@ struct WireStrip {
     uint8_t r = 255;
     uint8_t g = 190;
     uint8_t b = 110;
+    uint8_t ble = 0;  // 1 = BLE-лента реально подключена
 } __attribute__((packed));
 
 struct StatusPayload {
@@ -61,7 +62,7 @@ struct StatusPayload {
     uint32_t uptimeSec = 0;  // старые узлы могли не присылать хвост
 } __attribute__((packed));
 
-// 10 байт только ленты; полный payload — 14 байт.
+// 12 байт только ленты; полный payload — 16 байт.
 constexpr size_t STATUS_STRIPS_SIZE = sizeof(WireStrip) * STRIP_COUNT;
 constexpr size_t STATUS_PAYLOAD_SIZE = sizeof(StatusPayload);
 

@@ -56,6 +56,9 @@ function stripBlock(node, s){
   const head = el('div','row');
   head.append(el('b', null, 'Лента ' + s.id));
   head.append(el('span','badge', s.power ? 'вкл' : 'выкл'));
+  const ble = el('span','badge', s.ble ? 'BLE' : 'нет BLE');
+  ble.style.color = s.ble ? '#00ff00' : '#ff4444';
+  head.append(ble);
   head.append(el('span','badge', 'bri ' + s.bright + '%'));
   box.append(head);
 
@@ -93,6 +96,8 @@ function nodeCard(node){
   card.append(el('div','kv', 'MAC ' + node.mac + '   RSSI ' + node.rssi + ' dBm'));
   card.append(el('div','kv', 'fw ' + node.fw + '   uptime ' + node.uptime + ' c'));
   card.append(el('div','kv', 'status ' + (node.hasStatus ? ('свежий, ' + node.lastStatusAge + ' мс') : 'нет данных')));
+  const bleCount = (node.strips || []).filter(s => s.ble).length;
+  card.append(el('div','kv', 'ESP-NOW online, BLE: ' + bleCount + '/2'));
   const all = el('div','row');
   const glo = el('button','on','Весь узел Вкл'); glo.onclick = () => cmd({node:node.id, strip:0, action:'on'});
   const gff = el('button','off','Весь узел Выкл'); gff.onclick = () => cmd({node:node.id, strip:0, action:'off'});

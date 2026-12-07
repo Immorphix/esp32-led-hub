@@ -388,10 +388,11 @@ void format_gateway_status_json(char* out, size_t cap, const NodeRegistry& regis
                 strip.b = 0;
             }
             n = std::snprintf(out + used, cap - used,
-                              "%s{\"id\":%d,\"power\":%s,\"bright\":%u,"
+                              "%s{\"id\":%d,\"power\":%s,\"ble\":%s,\"bright\":%u,"
                               "\"r\":%u,\"g\":%u,\"b\":%u}",
                               (i == 0) ? "" : ",", i + 1,
                               strip.power ? "true" : "false",
+                              strip.ble ? "true" : "false",
                               static_cast<unsigned>(strip.bright),
                               static_cast<unsigned>(strip.r),
                               static_cast<unsigned>(strip.g),
@@ -420,7 +421,7 @@ void format_gateway_status_json(char* out, size_t cap, const NodeRegistry& regis
         }
         n = std::snprintf(out + used, cap - used,
                           "%s{\"id\":%d,\"mac\":\"%02X:%02X:%02X:%02X:%02X:%02X\","
-                          "\"online\":%s,\"rssi\":%d,\"power\":%s,"
+                          "\"online\":%s,\"rssi\":%d,\"power\":%s,\"ble\":%s,"
                           "\"r\":%u,\"g\":%u,\"b\":%u,\"bright\":%u}",
                           (i == 0) ? "" : ",", i + 1,
                           node != nullptr ? node->mac[0] : 0,
@@ -432,6 +433,7 @@ void format_gateway_status_json(char* out, size_t cap, const NodeRegistry& regis
                           (node != nullptr && node->online) ? "true" : "false",
                           node != nullptr ? node->rssi : 0,
                           strip.power ? "true" : "false",
+                          strip.ble ? "true" : "false",
                           static_cast<unsigned>(strip.r),
                           static_cast<unsigned>(strip.g),
                           static_cast<unsigned>(strip.b),
