@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "common.h"
+#include "net/registry.h"
 
 namespace ledhub {
 
@@ -57,5 +58,9 @@ void format_status_json(char* out, size_t cap,
                         const StripState* strips, const bool* online,
                         uint32_t baud, uint32_t uptimeMs, uint32_t heap,
                         const char* mode);
+
+// Агрегированный JSON шлюза: nodes[] + совместимый strips[] для узлов 1/2.
+void format_gateway_status_json(char* out, size_t cap, const NodeRegistry& registry,
+                                uint32_t baud, uint32_t nowMs, uint32_t heap, const char* mode);
 
 }  // namespace ledhub

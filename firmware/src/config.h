@@ -41,4 +41,8 @@ constexpr uint32_t STATUS_REPORT_INTERVAL_MS = 5000;
 // Веб-мастер
 #define WEB_AP_SSID "LED-Hub"
 #define WEB_AP_PASSWORD "ledhub12345"
+#define WEB_TOKEN "ledhub-7f3a9c"
 constexpr uint16_t WEB_PORT = 80;
+constexpr uint32_t WEB_STATUS_REFRESH_MS = 1000;
+constexpr uint16_t WEB_STATUS_JSON_MAX = 6144;
+constexpr uint8_t WEB_COMMAND_QUEUE_LEN = 8;
