@@ -498,8 +498,8 @@ void updateStatusLed() {
         g = 170;
         b = 0;
     }
-    neopixelWrite(STATUS_LED_PIN_1, r, g, b);
-    neopixelWrite(STATUS_LED_PIN_2, r, g, b);
+    rgbLedWrite(STATUS_LED_PIN_1, r, g, b);
+    rgbLedWrite(STATUS_LED_PIN_2, r, g, b);
 }
 
 void setupRadio() {

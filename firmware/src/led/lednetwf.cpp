@@ -1,5 +1,10 @@
-// BLE-драйвер лент LEDnetWF (NimBLE-Arduino 2.x).
-#include "led/lednetwf.h"
+// BLE-драйвер лент LEDnetWF.
+//
+// Порт логики из led_hub.ino на NimBLE-Arduino 2.x (Arduino core 4.x).
+// Публичная нумерация лент: 1..2. Внутренние индексы 0..1 совпадают
+// с массивами strips[]/clients[] из .ino (лента 1 -> индекс 0).
+
+#include "lednetwf.h"
 
 #include <Arduino.h>
 #include <NimBLEDevice.h>
@@ -7,467 +12,592 @@
 
 #include <atomic>
 #include <cstring>
-
-#include "config.h"
+#include <string>
 
 namespace ledhub {
 namespace {
 
-const char* MAC_DEFAULTS[STRIP_COUNT] = {
+// ==================== КОНСТАНТЫ ====================
+
+constexpr int kStripCount = 2;
+
+// Тайминги как в led_hub.ino.
+constexpr unsigned long kCheckIntervalMs = 4000;
+constexpr unsigned long kScanRetryMs = 5000;
+constexpr uint32_t kScanDurationMs = 3000;
+constexpr uint32_t kBootScanDurationMs = 6000;
+constexpr uint32_t kConnectTimeoutMs = 3000;
+constexpr int kFoundMax = 12;
+
+// Дефолтные MAC лент (лента #1 и #2).
+const char* const kMacDefaults[kStripCount] = {
     "e4:98:bb:79:65:17",
     "e4:98:bb:3d:af:aa",
 };
 
-NimBLEUUID SERVICE_UUID("0000ffff-0000-1000-8000-00805f9b34fb");
-NimBLEUUID CHAR_WRITE_UUID("0000ff01-0000-1000-8000-00805f9b34fb");
+// Сервис и характеристика записи LEDnetWF.
+NimBLEUUID g_serviceUuid("0000ffff-0000-1000-8000-00805f9b34fb");
+NimBLEUUID g_writeUuid("0000ff01-0000-1000-8000-00805f9b34fb");
 
-struct Slot {
-    NimBLEClient* client = nullptr;
-    NimBLERemoteCharacteristic* chr = nullptr;
-    NimBLEAdvertisedDevice* dev = nullptr;
-    std::atomic<bool> online{false};
-    std::atomic<bool> pending{false};
-    char mac[18] = {};
-    StripState state{};
-    uint32_t lastCheckMs = 0;
-    uint32_t lastScanMs = 0;
-    int rssi = -127;
-};
+// ==================== СОСТОЯНИЕ ====================
 
-Slot g_slots[STRIP_COUNT];
 Preferences g_prefs;
-NimBLEScan* g_scan = nullptr;
-bool g_alt = true;
-bool g_inited = false;
 
-struct FoundDevice {
-    char mac[18];
-    char name[32];
-    int rssi;
+// Начальные значения StripState дают power=true, bright=100, RGB(255,190,110).
+StripState g_strips[kStripCount];
+
+char g_macs[kStripCount][18] = {
+    "e4:98:bb:79:65:17",
+    "e4:98:bb:3d:af:aa",
 };
-FoundDevice g_found[12];
+
+// Те же MAC в порядке NimBLE: val[0] = младший байт (последний в строке).
+uint8_t g_macLe[kStripCount][6] = {};
+
+bool g_altProtocol = true;
+bool g_started = false;
+
+NimBLEClient* g_clients[kStripCount] = {nullptr, nullptr};
+NimBLERemoteCharacteristic* g_writeChars[kStripCount] = {nullptr, nullptr};
+
+std::atomic<bool> g_online[kStripCount]{};
+std::atomic<bool> g_connectPending[kStripCount]{};
+
+// Адрес устройства, найденного сканером, ждёт подключения в loop().
+NimBLEAddress g_pendingAddr[kStripCount];
+bool g_pendingValid[kStripCount] = {false, false};
+SemaphoreHandle_t g_devsMux = nullptr;
+
+NimBLEScan* g_scan = nullptr;
+unsigned long g_lastCheckMs = 0;
+unsigned long g_lastScanMs = 0;
+
+// Список найденных LED-устройств (аналог foundDevices из .ino).
+struct FoundDevice {
+    uint8_t mac[6];
+};
+FoundDevice g_found[kFoundMax];
 int g_foundCount = 0;
 
-uint8_t checksum(const uint8_t* data, size_t len) {
-    uint16_t sum = 0;
-    for (size_t i = 0; i < len; ++i) {
-        sum += data[i];
-    }
-    return static_cast<uint8_t>(sum & 0xFF);
+// ==================== MAC-АДРЕСА ====================
+
+uint8_t hexDigit(char c) {
+    if (c >= '0' && c <= '9') return (uint8_t)(c - '0');
+    if (c >= 'a' && c <= 'f') return (uint8_t)(c - 'a' + 10);
+    if (c >= 'A' && c <= 'F') return (uint8_t)(c - 'A' + 10);
+    return 0;
 }
 
-bool validMac(const char* value) {
-    if (value == nullptr || std::strlen(value) != 17) {
-        return false;
-    }
-    for (int i = 0; i < 17; ++i) {
+// Формат строго "AA:BB:CC:DD:EE:FF" (как isValidMac в .ino).
+bool isValidMac(const char* s) {
+    if (s == nullptr || strlen(s) != 17) return false;
+    for (int i = 0; i < 17; i++) {
         if (i % 3 == 2) {
-            if (value[i] != ':') {
-                return false;
-            }
-        } else if (!isxdigit(static_cast<unsigned char>(value[i]))) {
+            if (s[i] != ':') return false;
+        } else if (!std::isxdigit((unsigned char)s[i])) {
             return false;
         }
     }
     return true;
 }
 
+// Приведение к нижнему регистру (как normalizeMac в .ino).
 void normalizeMac(const char* in, char out[18]) {
-    size_t i = 0;
-    for (; i < 17 && in[i] != '\0'; ++i) {
-        const char c = in[i];
-        out[i] = (c >= 'A' && c <= 'F') ? static_cast<char>(c - 'A' + 'a') : c;
+    for (int i = 0; i < 17 && in[i]; i++) {
+        char c = in[i];
+        out[i] = (c >= 'A' && c <= 'F') ? (char)(c - 'A' + 'a') : c;
     }
-    out[i] = '\0';
+    out[17] = 0;
 }
 
-void saveMacs() {
-    g_prefs.putString("mac0", g_slots[0].mac);
-    g_prefs.putString("mac1", g_slots[1].mac);
-}
-
-void saveState() {
-    g_prefs.putBool("alt", g_alt);
-    g_prefs.putBool("p0", g_slots[0].state.power);
-    g_prefs.putBool("p1", g_slots[1].state.power);
-    g_prefs.putUChar("b0", g_slots[0].state.bright);
-    g_prefs.putUChar("b1", g_slots[1].state.bright);
-    g_prefs.putUChar("r0", g_slots[0].state.rgb.r);
-    g_prefs.putUChar("g0", g_slots[0].state.rgb.g);
-    g_prefs.putUChar("b_r0", g_slots[0].state.rgb.b);
-    g_prefs.putUChar("r1", g_slots[1].state.rgb.r);
-    g_prefs.putUChar("g1", g_slots[1].state.rgb.g);
-    g_prefs.putUChar("b_r1", g_slots[1].state.rgb.b);
-}
-
-void loadState() {
-    for (int index = 0; index < STRIP_COUNT; ++index) {
-        const char* pKey = index == 0 ? "p0" : "p1";
-        const char* bKey = index == 0 ? "b0" : "b1";
-        const char* rKey = index == 0 ? "r0" : "r1";
-        const char* gKey = index == 0 ? "g0" : "g1";
-        const char* brKey = index == 0 ? "b_r0" : "b_r1";
-        StripState& state = g_slots[index].state;
-        state.power = g_prefs.getBool(pKey, true);
-        state.bright = g_prefs.getUChar(bKey, 100);
-        state.rgb.r = g_prefs.getUChar(rKey, 255);
-        state.rgb.g = g_prefs.getUChar(gKey, 190);
-        state.rgb.b = g_prefs.getUChar(brKey, 110);
-        if (state.bright > 100) {
-            state.bright = 100;
-        }
-        String mac = g_prefs.getString(index == 0 ? "mac0" : "mac1", MAC_DEFAULTS[index]);
-        if (mac.length() == 17 && validMac(mac.c_str())) {
-            normalizeMac(mac.c_str(), g_slots[index].mac);
-        } else {
-            normalizeMac(MAC_DEFAULTS[index], g_slots[index].mac);
-        }
-    }
-    g_alt = g_prefs.getBool("alt", true);
-}
-
-void ledColor(uint8_t r, uint8_t g, uint8_t b) {
-    rgbLedWrite(STATUS_LED_PIN_1, r, g, b);
-    rgbLedWrite(STATUS_LED_PIN_2, r, g, b);
-}
-
-void markOffline(int index, const char* why) {
-    if (g_slots[index].online.exchange(false)) {
-        Serial.printf("[BLE] Лента #%d OFFLINE (%s)\n", index + 1, why);
+// Строка MAC -> байты в порядке NimBLE (val[0] = последний байт строки).
+void macToLe(const char* mac, uint8_t out[6]) {
+    for (int i = 0; i < 6; i++) {
+        const char* p = mac + (5 - i) * 3;
+        out[i] = (uint8_t)((hexDigit(p[0]) << 4) | hexDigit(p[1]));
     }
 }
 
-bool writeCharacteristic(int index, const uint8_t* data, size_t len, const char* what) {
-    if (!g_slots[index].online.load() || g_slots[index].chr == nullptr) {
-        return false;
-    }
-    if (!g_slots[index].chr->writeValue(data, len, false)) {
-        markOffline(index, what);
-        return false;
-    }
-    return true;
-}
-
-bool sendPowerPacket(int index, bool on) {
-    if (g_alt) {
-        uint8_t cmd[12] = {0x00, 0x01, 0x80, 0x00, 0x00, 0x04,
-                           0x05, 0x0B, 0x71, static_cast<uint8_t>(on ? 0x23 : 0x24),
-                           0x0F, 0x00};
-        cmd[11] = checksum(&cmd[8], 3);
-        return writeCharacteristic(index, cmd, sizeof(cmd), "power write failed");
-    }
-    uint8_t cmd[4] = {0x71, static_cast<uint8_t>(on ? 0x23 : 0x24), 0x0F, 0x00};
-    cmd[3] = checksum(cmd, 3);
-    return writeCharacteristic(index, cmd, sizeof(cmd), "power write failed");
-}
-
-bool sendColorPacket(int index, uint8_t r, uint8_t g, uint8_t b) {
-    if (g_alt) {
-        uint8_t cmd[16] = {0x00, 0x01, 0x80, 0x00, 0x00, 0x08, 0x09, 0x0B,
-                           0x31, r, g, b, 0x00, 0xF0, 0x0F, 0x00};
-        cmd[15] = checksum(&cmd[8], 7);
-        return writeCharacteristic(index, cmd, sizeof(cmd), "color write failed");
-    }
-    uint8_t cmd[8] = {0x31, r, g, b, 0x00, 0xF0, 0x0F, 0x00};
-    cmd[7] = checksum(cmd, 7);
-    return writeCharacteristic(index, cmd, sizeof(cmd), "color write failed");
-}
-
-uint8_t scaleChannel(uint8_t value, uint8_t percent) {
-    return static_cast<uint8_t>(static_cast<uint16_t>(value) * percent / 100);
-}
-
-void applyColor(int index) {
-    const StripState& state = g_slots[index].state;
-    sendColorPacket(index, scaleChannel(state.rgb.r, state.bright),
-                    scaleChannel(state.rgb.g, state.bright),
-                    scaleChannel(state.rgb.b, state.bright));
-}
-
-void resetFound() {
+void resetFoundDevices() {
     g_foundCount = 0;
-    for (auto& device : g_found) {
-        device.mac[0] = '\0';
-        device.name[0] = '\0';
-        device.rssi = -127;
-    }
 }
 
-bool isFound(const char* mac) {
-    for (int i = 0; i < g_foundCount; ++i) {
-        if (std::strcmp(g_found[i].mac, mac) == 0) {
-            return true;
-        }
+bool isFoundDevice(const uint8_t mac[6]) {
+    for (int i = 0; i < g_foundCount; i++) {
+        if (memcmp(g_found[i].mac, mac, 6) == 0) return true;
     }
     return false;
 }
 
-void rememberFound(const char* mac, const char* name, int rssi) {
-    if (g_foundCount >= 12 || isFound(mac)) {
-        return;
-    }
-    FoundDevice& device = g_found[g_foundCount++];
-    std::strncpy(device.mac, mac, 17);
-    device.mac[17] = '\0';
-    std::strncpy(device.name, name != nullptr ? name : "", 31);
-    device.name[31] = '\0';
-    device.rssi = rssi;
+void rememberFoundDevice(const uint8_t mac[6]) {
+    if (g_foundCount >= kFoundMax || isFoundDevice(mac)) return;
+    memcpy(g_found[g_foundCount].mac, mac, 6);
+    g_foundCount++;
 }
+
+// ==================== СОСТОЯНИЕ И NVS ====================
+
+void saveMacs() {
+    g_prefs.putString("mac0", g_macs[0]);
+    g_prefs.putString("mac1", g_macs[1]);
+}
+
+void loadMacs() {
+    String m0 = g_prefs.getString("mac0", kMacDefaults[0]);
+    String m1 = g_prefs.getString("mac1", kMacDefaults[1]);
+
+    if (m0.length() == 17 && isValidMac(m0.c_str())) normalizeMac(m0.c_str(), g_macs[0]);
+    else normalizeMac(kMacDefaults[0], g_macs[0]);
+
+    if (m1.length() == 17 && isValidMac(m1.c_str())) normalizeMac(m1.c_str(), g_macs[1]);
+    else normalizeMac(kMacDefaults[1], g_macs[1]);
+}
+
+void saveState() {
+    g_prefs.putBool("alt", g_altProtocol);
+    for (int i = 0; i < kStripCount; i++) {
+        const char* pKey = (i == 0) ? "p0" : "p1";
+        const char* brKey = (i == 0) ? "b0" : "b1";
+        const char* rKey = (i == 0) ? "r0" : "r1";
+        const char* gKey = (i == 0) ? "g0" : "g1";
+        const char* bKey = (i == 0) ? "b_r0" : "b_r1";
+
+        g_prefs.putBool(pKey, g_strips[i].power);
+        g_prefs.putUChar(brKey, g_strips[i].bright);
+        g_prefs.putUChar(rKey, g_strips[i].rgb.r);
+        g_prefs.putUChar(gKey, g_strips[i].rgb.g);
+        g_prefs.putUChar(bKey, g_strips[i].rgb.b);
+    }
+}
+
+void loadState() {
+    loadMacs();
+
+    g_altProtocol = g_prefs.getBool("alt", true);
+
+    for (int i = 0; i < kStripCount; i++) {
+        const char* pKey = (i == 0) ? "p0" : "p1";
+        const char* brKey = (i == 0) ? "b0" : "b1";
+        const char* rKey = (i == 0) ? "r0" : "r1";
+        const char* gKey = (i == 0) ? "g0" : "g1";
+        const char* bKey = (i == 0) ? "b_r0" : "b_r1";
+
+        g_strips[i].power = g_prefs.getBool(pKey, true);
+        g_strips[i].bright = g_prefs.getUChar(brKey, 100);
+        g_strips[i].rgb.r = g_prefs.getUChar(rKey, 255);
+        g_strips[i].rgb.g = g_prefs.getUChar(gKey, 190);
+        g_strips[i].rgb.b = g_prefs.getUChar(bKey, 110);
+
+        if (g_strips[i].bright > 100) g_strips[i].bright = 100;
+    }
+
+    for (int i = 0; i < kStripCount; i++) macToLe(g_macs[i], g_macLe[i]);
+}
+
+// ==================== ПАКЕТЫ LEDnetWF ====================
+
+uint8_t calcChecksum(const uint8_t* data, size_t len) {
+    uint16_t sum = 0;
+    for (size_t i = 0; i < len; i++) sum += data[i];
+    return (uint8_t)(sum & 0xFF);
+}
+
+bool stripReady(int idx) {
+    return g_online[idx].load() && g_writeChars[idx] != nullptr;
+}
+
+void markOffline(int idx) {
+    g_online[idx].store(false);
+}
+
+bool sendPowerPacket(int idx, bool on) {
+    if (!stripReady(idx)) return false;
+
+    if (g_altProtocol) {
+        uint8_t cmd[12] = {0x00, 0x01, 0x80, 0x00, 0x00, 0x04,
+                           0x05, 0x0B, 0x71, (uint8_t)(on ? 0x23 : 0x24),
+                           0x0F, 0x00};
+        cmd[11] = calcChecksum(&cmd[8], 3);
+        if (!g_writeChars[idx]->writeValue(cmd, sizeof(cmd), false)) {
+            markOffline(idx);
+            return false;
+        }
+    } else {
+        // Legacy-формат: 4 байта. В .ino из-за размера буфера здесь
+        // отправлялось 12 байт с неинициализированным хвостом; шлём длину формата.
+        uint8_t cmd[4] = {0x71, (uint8_t)(on ? 0x23 : 0x24), 0x0F, 0x00};
+        cmd[3] = calcChecksum(cmd, 3);
+        if (!g_writeChars[idx]->writeValue(cmd, sizeof(cmd), false)) {
+            markOffline(idx);
+            return false;
+        }
+    }
+    return true;
+}
+
+bool sendColorPacket(int idx, uint8_t r, uint8_t g, uint8_t b) {
+    if (!stripReady(idx)) return false;
+
+    if (g_altProtocol) {
+        uint8_t cmd[16] = {0x00, 0x01, 0x80, 0x00, 0x00, 0x08, 0x09, 0x0B,
+                           0x31, r, g, b, 0x00, 0xF0, 0x0F, 0x00};
+        cmd[15] = calcChecksum(&cmd[8], 7);
+        if (!g_writeChars[idx]->writeValue(cmd, sizeof(cmd), false)) {
+            markOffline(idx);
+            return false;
+        }
+    } else {
+        uint8_t cmd[8] = {0x31, r, g, b, 0x00, 0xF0, 0x0F, 0x00};
+        cmd[7] = calcChecksum(cmd, 7);
+        if (!g_writeChars[idx]->writeValue(cmd, sizeof(cmd), false)) {
+            markOffline(idx);
+            return false;
+        }
+    }
+    return true;
+}
+
+// Масштабирование канала яркостью в процентах (как scaleChannel в .ino).
+uint8_t scaleChannel(uint8_t value, uint8_t percent) {
+    return (uint8_t)((uint16_t)value * percent / 100);
+}
+
+void applyColor(int idx) {
+    sendColorPacket(idx,
+                    scaleChannel(g_strips[idx].rgb.r, g_strips[idx].bright),
+                    scaleChannel(g_strips[idx].rgb.g, g_strips[idx].bright),
+                    scaleChannel(g_strips[idx].rgb.b, g_strips[idx].bright));
+}
+
+// ==================== ПОДКЛЮЧЕНИЕ ====================
 
 class ClientCallbacks : public NimBLEClientCallbacks {
 public:
-    explicit ClientCallbacks(int index) : index_(index) {}
+    explicit ClientCallbacks(int idx) : idx_(idx) {}
+
     void onDisconnect(NimBLEClient* client, int reason) override {
         (void)client;
-        g_slots[index_].online.store(false);
-        Serial.printf("[BLE] Лента #%d отключилась (reason=%d)\n", index_ + 1, reason);
+        (void)reason;
+        g_online[idx_].store(false);
     }
 
 private:
-    int index_;
+    int idx_;
 };
 
-void connectSlot(int index) {
-    Slot& slot = g_slots[index];
-    NimBLEAdvertisedDevice* dev = slot.dev;
-    if (dev == nullptr) {
-        return;
+void connectSingle(int idx, const NimBLEAddress& addr) {
+    // Пересоздаём клиента, как в .ino.
+    if (g_clients[idx] != nullptr) {
+        if (g_clients[idx]->isConnected()) g_clients[idx]->disconnect();
+        NimBLEDevice::deleteClient(g_clients[idx]);
+        g_clients[idx] = nullptr;
+    }
+    g_writeChars[idx] = nullptr;
+    g_online[idx].store(false);
+
+    NimBLEClient* client = NimBLEDevice::createClient();
+    if (client == nullptr) return;
+    g_clients[idx] = client;
+
+    client->setConnectTimeout(kConnectTimeoutMs);
+    client->setClientCallbacks(new ClientCallbacks(idx), true);
+
+    if (!client->connect(addr, true, false, true)) {
+        return;  // повтор будет позже
     }
 
-    if (slot.client != nullptr) {
-        if (slot.client->isConnected()) {
-            slot.client->disconnect();
-        }
-        NimBLEDevice::deleteClient(slot.client);
-        slot.client = nullptr;
-    }
-    slot.chr = nullptr;
-    slot.online.store(false);
+    client->discoverAttributes();
 
-    slot.client = NimBLEDevice::createClient();
-    slot.client->setConnectTimeout(3000);
-    slot.client->setClientCallbacks(new ClientCallbacks(index), true);
-
-    Serial.printf("[BLE] Подключаюсь к Ленте #%d (%s)... ", index + 1, slot.mac);
-    if (!slot.client->connect(dev->getAddress(), true, false, true)) {
-        Serial.println("СБОЙ (повторю позже)");
-        return;
-    }
-    slot.client->discoverAttributes();
-    NimBLERemoteService* service = slot.client->getService(SERVICE_UUID);
+    NimBLERemoteService* service = client->getService(g_serviceUuid);
     if (service != nullptr) {
-        slot.chr = service->getCharacteristic(CHAR_WRITE_UUID);
+        g_writeChars[idx] = service->getCharacteristic(g_writeUuid);
     }
-    if (slot.chr == nullptr) {
-        Serial.println("ОШИБКА (не найдена хар-ка FF01)");
-        slot.client->disconnect();
-        slot.online.store(false);
+
+    if (g_writeChars[idx] == nullptr) {
+        client->disconnect();
         return;
     }
 
-    slot.online.store(true);
-    slot.rssi = dev->getRSSI();
-    Serial.println("ГОТОВО!");
-    sendPowerPacket(index, slot.state.power);
-    if (slot.state.power) {
-        applyColor(index);
-    }
+    g_online[idx].store(true);
+    sendPowerPacket(idx, g_strips[idx].power);
+    if (g_strips[idx].power) applyColor(idx);
 }
 
 class ScanCallbacks : public NimBLEScanCallbacks {
+public:
     void onResult(const NimBLEAdvertisedDevice* dev) override {
-        if (dev == nullptr) {
-            return;
-        }
-        const std::string macString = dev->getAddress().toString();
-        const char* mac = macString.c_str();
-        const std::string nameString = dev->haveName() ? dev->getName() : std::string();
-        bool looksLikeLed = dev->isAdvertisingService(SERVICE_UUID);
-        if (!looksLikeLed && nameString.rfind("LEDnet", 0) == 0) {
-            looksLikeLed = true;
-        }
-        if (!looksLikeLed && nameString.rfind("IOTWF", 0) == 0) {
-            looksLikeLed = true;
-        }
-        if (looksLikeLed && !isFound(mac)) {
-            rememberFound(mac, nameString.c_str(), dev->getRSSI());
-            Serial.printf("[FOUND] %d %s %d %s\n", g_foundCount, mac, dev->getRSSI(),
-                          nameString.c_str());
-        }
+        if (dev == nullptr) return;
 
-        for (int index = 0; index < STRIP_COUNT; ++index) {
-            Slot& slot = g_slots[index];
-            if (std::strcmp(mac, slot.mac) != 0 || slot.online.load() || slot.pending.load()) {
-                continue;
+        const NimBLEAddress& addr = dev->getAddress();
+        const uint8_t* mac = addr.getVal();
+
+        // Фильтр как в .ino: сервис FFFF либо имя с префиксом LEDnet/IOTWF.
+        bool looksLikeLed = dev->isAdvertisingService(g_serviceUuid);
+        if (!looksLikeLed && dev->haveName()) {
+            std::string name = dev->getName();
+            if (name.rfind("LEDnet", 0) == 0 || name.rfind("IOTWF", 0) == 0) {
+                looksLikeLed = true;
             }
-            slot.dev = new NimBLEAdvertisedDevice(*dev);
-            slot.pending.store(true);
-            Serial.printf("[SCAN] Найдена Лента #%d (%s), RSSI: %d\n", index + 1, mac,
-                          dev->getRSSI());
+        }
+        if (looksLikeLed) rememberFoundDevice(mac);
+
+        for (int i = 0; i < kStripCount; i++) {
+            if (memcmp(mac, g_macLe[i], 6) != 0) continue;
+            if (g_online[i].load() || g_connectPending[i].load()) continue;
+
+            if (g_devsMux == nullptr ||
+                xSemaphoreTake(g_devsMux, pdMS_TO_TICKS(20)) != pdTRUE) {
+                return;
+            }
+
+            bool accepted = !g_pendingValid[i] && !g_online[i].load() &&
+                            !g_connectPending[i].load();
+            if (accepted) {
+                g_pendingAddr[i] = addr;
+                g_pendingValid[i] = true;
+                g_connectPending[i].store(true);
+            }
+            xSemaphoreGive(g_devsMux);
         }
 
-        const bool allFound = (g_slots[0].online.load() || g_slots[0].pending.load()) &&
-                              (g_slots[1].online.load() || g_slots[1].pending.load());
+        bool allFound = (g_online[0].load() || g_connectPending[0].load()) &&
+                        (g_online[1].load() || g_connectPending[1].load());
         if (allFound && g_scan != nullptr && g_scan->isScanning()) {
             g_scan->stop();
         }
     }
 };
 
-void requestScanInternal(uint32_t durationMs, bool force) {
-    if (g_scan == nullptr) {
-        return;
+void resetBleLinks() {
+    if (g_scan != nullptr && g_scan->isScanning()) g_scan->stop();
+
+    for (int i = 0; i < kStripCount; i++) {
+        if (g_clients[i] != nullptr) {
+            if (g_clients[i]->isConnected()) g_clients[i]->disconnect();
+            NimBLEDevice::deleteClient(g_clients[i]);
+            g_clients[i] = nullptr;
+        }
+        g_writeChars[i] = nullptr;
+        g_online[i].store(false);
     }
-    const bool allOnline = g_slots[0].online.load() && g_slots[1].online.load();
-    if (!force && allOnline) {
-        return;
+
+    if (g_devsMux != nullptr && xSemaphoreTake(g_devsMux, portMAX_DELAY) == pdTRUE) {
+        for (int i = 0; i < kStripCount; i++) {
+            g_pendingValid[i] = false;
+            g_connectPending[i].store(false);
+        }
+        xSemaphoreGive(g_devsMux);
     }
-    if (g_scan->isScanning()) {
-        return;
-    }
-    const uint32_t now = millis();
-    if (!force && now - g_slots[0].lastScanMs < BLE_SCAN_RETRY_MS) {
-        return;
-    }
-    g_slots[0].lastScanMs = now;
-    g_slots[1].lastScanMs = now;
-    resetFound();
-    if (g_scan->start(durationMs, false, true)) {
-        Serial.println("[AUTO] Поиск лент...");
-    }
+
+    g_lastScanMs = 0;
+}
+
+// Автопоиск: не чаще раза в SCAN_RETRY_MS, только если кто-то offline.
+void startScan(uint32_t durationMs, bool force) {
+    if (g_scan == nullptr) return;
+    if (!force && g_online[0].load() && g_online[1].load()) return;
+    if (g_scan->isScanning()) return;
+
+    unsigned long now = millis();
+    if (!force && (now - g_lastScanMs) < kScanRetryMs) return;
+
+    g_lastScanMs = now;
+    resetFoundDevices();
+    g_scan->start(durationMs, false, true);
+}
+
+// Публичный strip 1..2 -> внутренний индекс 0..1; иначе -1.
+int stripIndex(int strip) {
+    return (strip >= 1 && strip <= kStripCount) ? strip - 1 : -1;
+}
+
+// Команды с target 0 применяются к обеим лентам.
+bool targetMatches(int target, int idx) {
+    return target == 0 || target == idx + 1;
+}
+
+int clampIndex(int strip) {
+    return (strip <= 1) ? 0 : (kStripCount - 1);
 }
 
 }  // namespace
 
-bool LedNetWf::begin() {
-    if (g_inited) {
-        return true;
-    }
-    g_prefs.begin("ledhub", false);
-    loadState();
+// ==================== ПУБЛИЧНЫЙ ИНТЕРФЕЙС ====================
 
-    NimBLEDevice::init("ESP32S3_LED_Hub");
+bool LedNetWf::begin() {
+    if (g_started) return true;
+    g_started = true;
+
+    for (int i = 0; i < kStripCount; i++) {
+        g_online[i].store(false);
+        g_connectPending[i].store(false);
+    }
+
+    if (g_prefs.begin("ledhub", false)) {
+        loadState();
+    } else {
+        for (int i = 0; i < kStripCount; i++) macToLe(g_macs[i], g_macLe[i]);
+    }
+
+    g_devsMux = xSemaphoreCreateMutex();
+
+    if (!NimBLEDevice::init("ESP32S3_LED_Hub")) {
+        g_started = false;
+        return false;
+    }
+    // +9 дБм: в 2.x это setPower(dBm), а не setPower(ESP_PWR_LVL_P9).
+    NimBLEDevice::setPower(9);
+
     g_scan = NimBLEDevice::getScan();
+    if (g_scan == nullptr) {
+        g_started = false;
+        return false;
+    }
     g_scan->setScanCallbacks(new ScanCallbacks(), false);
     g_scan->setActiveScan(true);
     g_scan->setInterval(100);
     g_scan->setWindow(99);
-    g_inited = true;
-    requestScanInternal(6000, true);
+
+    requestScan(kBootScanDurationMs);
     return true;
 }
 
 void LedNetWf::loop() {
-    for (int index = 0; index < STRIP_COUNT; ++index) {
-        Slot& slot = g_slots[index];
-        if (slot.pending.exchange(false)) {
-            connectSlot(index);
+    if (!g_started) return;
+
+    // 1. Подключаем устройства, найденные в scan-callback.
+    for (int i = 0; i < kStripCount; i++) {
+        if (!g_connectPending[i].exchange(false)) continue;
+
+        NimBLEAddress addr;
+        bool valid = false;
+        if (g_devsMux != nullptr && xSemaphoreTake(g_devsMux, portMAX_DELAY) == pdTRUE) {
+            addr = g_pendingAddr[i];
+            valid = g_pendingValid[i];
+            g_pendingValid[i] = false;
+            xSemaphoreGive(g_devsMux);
         }
-        const uint32_t now = millis();
-        if (now - slot.lastCheckMs >= BLE_CHECK_INTERVAL_MS) {
-            slot.lastCheckMs = now;
-            if (slot.online.load() && slot.client != nullptr && !slot.client->isConnected()) {
-                slot.online.store(false);
+        if (valid) connectSingle(i, addr);
+    }
+
+    // 2. Периодическая проверка связи и планирование сканирования.
+    if (millis() - g_lastCheckMs >= kCheckIntervalMs) {
+        g_lastCheckMs = millis();
+
+        for (int i = 0; i < kStripCount; i++) {
+            if (g_online[i].load() && g_clients[i] != nullptr &&
+                !g_clients[i]->isConnected()) {
+                g_online[i].store(false);
             }
         }
+
+        if (!g_online[0].load() || !g_online[1].load()) {
+            startScan(kScanDurationMs, false);
+        }
     }
-    requestScanInternal(BLE_SCAN_DURATION_MS, false);
 }
 
 bool LedNetWf::setMac(int strip, const char* mac) {
-    if (strip < 1 || strip > STRIP_COUNT || !validMac(mac)) {
-        return false;
-    }
-    normalizeMac(mac, g_slots[strip - 1].mac);
+    int idx = stripIndex(strip);
+    if (idx < 0 || !isValidMac(mac)) return false;
+
+    normalizeMac(mac, g_macs[idx]);
+    macToLe(g_macs[idx], g_macLe[idx]);
     saveMacs();
-    requestScanInternal(3000, true);
+
+    resetBleLinks();
+    requestScan(kScanDurationMs);
     return true;
 }
 
 void LedNetWf::getMac(int strip, char* out, size_t cap) const {
-    if (strip < 1 || strip > STRIP_COUNT || out == nullptr || cap == 0) {
+    if (out == nullptr || cap == 0) return;
+
+    int idx = stripIndex(strip);
+    if (idx < 0) {
+        out[0] = '\0';
         return;
     }
-    std::strncpy(out, g_slots[strip - 1].mac, cap - 1);
+
+    strncpy(out, g_macs[idx], cap - 1);
     out[cap - 1] = '\0';
 }
 
 void LedNetWf::setPower(int strip, bool on) {
-    const int first = strip == 0 ? 1 : strip;
-    const int last = strip == 0 ? STRIP_COUNT : strip;
-    for (int index = first; index <= last; ++index) {
-        g_slots[index - 1].state.power = on;
-        sendPowerPacket(index - 1, on);
-        if (on) {
-            applyColor(index - 1);
-        }
+    for (int i = 0; i < kStripCount; i++) {
+        if (!targetMatches(strip, i)) continue;
+        g_strips[i].power = on;
+        sendPowerPacket(i, on);
+        if (on) applyColor(i);
     }
     saveState();
 }
 
 void LedNetWf::setRgb(int strip, Rgb rgb) {
-    const int first = strip == 0 ? 1 : strip;
-    const int last = strip == 0 ? STRIP_COUNT : strip;
-    for (int index = first; index <= last; ++index) {
-        g_slots[index - 1].state.rgb = rgb;
-        applyColor(index - 1);
+    for (int i = 0; i < kStripCount; i++) {
+        if (!targetMatches(strip, i)) continue;
+        g_strips[i].rgb = rgb;
+        applyColor(i);
     }
 }
 
 void LedNetWf::setBright(int strip, uint8_t bright) {
-    if (bright > 100) {
-        bright = 100;
-    }
-    const int first = strip == 0 ? 1 : strip;
-    const int last = strip == 0 ? STRIP_COUNT : strip;
-    for (int index = first; index <= last; ++index) {
-        g_slots[index - 1].state.bright = bright;
-        applyColor(index - 1);
+    if (bright > 100) bright = 100;
+
+    for (int i = 0; i < kStripCount; i++) {
+        if (!targetMatches(strip, i)) continue;
+        g_strips[i].bright = bright;
+        applyColor(i);
     }
     saveState();
 }
 
 void LedNetWf::applyState(int strip) {
-    const int index = strip - 1;
-    if (index < 0 || index >= STRIP_COUNT) {
-        return;
-    }
-    sendPowerPacket(index, g_slots[index].state.power);
-    if (g_slots[index].state.power) {
-        applyColor(index);
+    for (int i = 0; i < kStripCount; i++) {
+        if (!targetMatches(strip, i)) continue;
+        sendPowerPacket(i, g_strips[i].power);
+        if (g_strips[i].power) applyColor(i);
     }
 }
 
 bool LedNetWf::isOnline(int strip) const {
-    if (strip < 1 || strip > STRIP_COUNT) {
-        return false;
-    }
-    return g_slots[strip - 1].online.load();
+    int idx = stripIndex(strip);
+    return idx >= 0 && g_online[idx].load();
 }
 
 int LedNetWf::rssi(int strip) const {
-    if (strip < 1 || strip > STRIP_COUNT) {
-        return -127;
-    }
-    return g_slots[strip - 1].rssi;
+    int idx = stripIndex(strip);
+    if (idx < 0) return -127;
+
+    NimBLEClient* client = g_clients[idx];
+    return (client != nullptr && client->isConnected()) ? client->getRssi() : -127;
 }
 
 int LedNetWf::connectedCount() const {
-    return (g_slots[0].online.load() ? 1 : 0) + (g_slots[1].online.load() ? 1 : 0);
+    int count = 0;
+    for (int i = 0; i < kStripCount; i++) {
+        if (g_online[i].load()) count++;
+    }
+    return count;
 }
 
 void LedNetWf::requestScan(uint32_t durationMs) {
-    requestScanInternal(durationMs, true);
+    if (g_scan == nullptr) return;
+
+    // Принудительный рескан: перезапускаем даже идущее сканирование.
+    if (g_scan->isScanning()) g_scan->stop();
+
+    g_lastScanMs = millis();
+    resetFoundDevices();
+    g_scan->start(durationMs, false, true);
 }
 
 StripState& LedNetWf::state(int strip) {
-    const int index = (strip < 1 || strip > STRIP_COUNT) ? 0 : strip - 1;
-    return g_slots[index].state;
+    return g_strips[clampIndex(strip)];
 }
 
 const StripState& LedNetWf::state(int strip) const {
-    const int index = (strip < 1 || strip > STRIP_COUNT) ? 0 : strip - 1;
-    return g_slots[index].state;
+    return g_strips[clampIndex(strip)];
 }
 
 }  // namespace ledhub
