@@ -30,7 +30,7 @@ NodeRegistry g_registry;
 Preferences g_prefs;
 uint16_t g_seq = 0;
 uint32_t g_baud = DEFAULT_BAUD;
-char g_line[96];
+char g_line[160];
 size_t g_lineLen = 0;
 bool g_stripOnline[STRIP_COUNT] = {false, false};
 
@@ -43,6 +43,17 @@ struct IncomingFrame {
 };
 
 QueueHandle_t g_inbox = nullptr;
+
+#ifdef ROLE_GATEWAY
+char g_wifiSsid[33] = {};
+char g_wifiPass[65] = {};
+#endif
+
+#ifdef ROLE_NODE
+uint32_t g_lastMasterMs = 0;
+uint32_t g_lastScanMs = 0;
+uint8_t g_scanChannel = ESPNOW_CHANNEL;
+#endif
 
 #ifdef ROLE_NODE
 LedNetWf g_strips;
@@ -295,6 +306,12 @@ void handleLocalSerial(const SerialCommand& cmd) {
         case SerialKind::NodeList:
             Serial.printf("[NODES] локальный узел id=%u\n", g_selfId);
             break;
+        case SerialKind::WifiSsid:
+        case SerialKind::WifiPass:
+        case SerialKind::WifiOff:
+        case SerialKind::WifiStatus:
+            Serial.println("[ERR] wifi: только на шлюзе");
+            break;
         default:
             break;
     }
@@ -360,7 +377,8 @@ void handleGatewaySerial(const SerialCommand& cmd) {
         case SerialKind::StatusJson: {
             static char buf[WEB_STATUS_JSON_MAX];
             format_gateway_status_json(buf, sizeof(buf), g_registry, g_baud, millis(),
-                                       static_cast<uint32_t>(ESP.getFreeHeap()), "ALT");
+                                       static_cast<uint32_t>(ESP.getFreeHeap()), "ALT",
+                                       WiFi.localIP().toString().c_str());
             Serial.println(buf);
             break;
         }
@@ -371,11 +389,50 @@ void handleGatewaySerial(const SerialCommand& cmd) {
             Serial.printf("[VERSION] %s\n", FW_VERSION);
             break;
         case SerialKind::Info:
-            Serial.printf("[INFO] FW=%s Chip=%s Mode=ALT Uptime=%lu Heap=%u AP=%s IP=%s stations=%u http=%s\n",
+            Serial.printf("[INFO] FW=%s Chip=%s Mode=ALT Uptime=%lu Heap=%u AP=%s IP=%s stations=%u http=%s sta=%d sta_ip=%s ch=%u rssi=%d\n",
                           FW_VERSION, ESP.getChipModel(), millis(), ESP.getFreeHeap(),
                           WEB_AP_SSID, WiFi.softAPIP().toString().c_str(),
                           static_cast<unsigned>(WiFi.softAPgetStationNum()),
-                          webReady() ? "up" : "down");
+                          webReady() ? "up" : "down",
+                          static_cast<int>(WiFi.status()),
+                          WiFi.localIP().toString().c_str(), static_cast<unsigned>(WiFi.channel()), WiFi.RSSI());
+            break;
+        case SerialKind::WifiSsid:
+            std::strncpy(g_wifiSsid, cmd.ssid, sizeof(g_wifiSsid) - 1);
+            g_wifiSsid[sizeof(g_wifiSsid) - 1] = '\0';
+            g_prefs.putString("wifi_ssid", g_wifiSsid);
+            Serial.printf("[WIFI] ssid saved: %s\n", g_wifiSsid);
+            if (g_wifiPass[0] != '\0') {
+                WiFi.mode(WIFI_AP_STA);
+                WiFi.begin(g_wifiSsid, g_wifiPass);
+                Serial.println("[WIFI] connecting");
+            }
+            break;
+        case SerialKind::WifiPass:
+            std::strncpy(g_wifiPass, cmd.pass, sizeof(g_wifiPass) - 1);
+            g_wifiPass[sizeof(g_wifiPass) - 1] = '\0';
+            g_prefs.putString("wifi_pass", g_wifiPass);
+            Serial.println("[WIFI] pass saved");
+            if (g_wifiSsid[0] != '\0') {
+                WiFi.mode(WIFI_AP_STA);
+                WiFi.begin(g_wifiSsid, g_wifiPass);
+                Serial.println("[WIFI] connecting");
+            }
+            break;
+        case SerialKind::WifiOff:
+            WiFi.disconnect(true);
+            WiFi.mode(WIFI_AP_STA);
+            g_wifiSsid[0] = '\0';
+            g_wifiPass[0] = '\0';
+            g_prefs.remove("wifi_ssid");
+            g_prefs.remove("wifi_pass");
+            Serial.println("[WIFI] off");
+            break;
+        case SerialKind::WifiStatus:
+            Serial.printf("[WIFI] status=%d ssid=%s ip=%s ch=%u rssi=%d\n",
+                          static_cast<int>(WiFi.status()), g_wifiSsid,
+                          WiFi.localIP().toString().c_str(), static_cast<unsigned>(WiFi.channel()),
+                          WiFi.RSSI());
             break;
         case SerialKind::NodeList: {
             Serial.printf("[NODES] count=%u online=%u\n", static_cast<unsigned>(g_registry.count()),                          static_cast<unsigned>(g_registry.onlineCount()));
@@ -438,6 +495,7 @@ void handleFrame(const Frame& frame, const uint8_t mac[6], int8_t rssi) {
         if (frame.type == MsgType::Hello) {
             memcpy(g_masterMacCopy, mac, 6);
             g_haveMaster = true;
+            g_lastMasterMs = millis();
             sendStatusToMaster();
         }
 #endif
@@ -448,6 +506,7 @@ void handleFrame(const Frame& frame, const uint8_t mac[6], int8_t rssi) {
     if (frame.type == MsgType::Command) {
         memcpy(g_masterMacCopy, mac, 6);
         g_haveMaster = true;
+        g_lastMasterMs = millis();
         CommandPayload cmd;
         if (read_command_payload(frame, cmd)) {
             applyLocal(cmd);
@@ -456,6 +515,13 @@ void handleFrame(const Frame& frame, const uint8_t mac[6], int8_t rssi) {
         sendAck(mac, frame.seq);
     }
 #endif
+}
+
+bool lineIsWifi(const char* line) {
+    const char* p = line;
+    while (*p == ' ' || *p == '\t') ++p;
+    return (p[0] == 'w' || p[0] == 'W') && (p[1] == 'i' || p[1] == 'I') &&
+           (p[2] == 'f' || p[2] == 'F') && (p[3] == 'i' || p[3] == 'I');
 }
 
 void pollSerial() {
@@ -475,7 +541,11 @@ void pollSerial() {
                 handleGatewaySerial(cmd);
 #endif
             } else if (g_line[0] != '\0') {
-                Serial.printf("[ERR] неизвестная команда: %s\n", g_line);
+                if (lineIsWifi(g_line)) {
+                    Serial.println("[ERR] wifi: неверные параметры");
+                } else {
+                    Serial.printf("[ERR] неизвестная команда: %s\n", g_line);
+                }
             }
         } else if (g_lineLen < sizeof(g_line) - 1) {
             g_line[g_lineLen++] = ch;
@@ -559,11 +629,15 @@ void updateStatusLed() {
 
 void setupRadio() {
 #ifdef ROLE_GATEWAY
-    WiFi.mode(WIFI_AP);
+    WiFi.mode(WIFI_AP_STA);
     const bool apOk = WiFi.softAP(WEB_AP_SSID, WEB_AP_PASSWORD, ESPNOW_CHANNEL);
     Serial.printf("[AP] %s ip=%s ch=%u %s\n", WEB_AP_SSID,
                   WiFi.softAPIP().toString().c_str(), ESPNOW_CHANNEL,
                   apOk ? "ok" : "FAILED");
+    if (g_wifiSsid[0] != '\0' && g_wifiPass[0] != '\0') {
+        WiFi.begin(g_wifiSsid, g_wifiPass);
+        Serial.printf("[WIFI] connecting to %s\n", g_wifiSsid);
+    }
 #else
     WiFi.mode(WIFI_STA);
     WiFi.disconnect();
@@ -576,6 +650,12 @@ void setupRadio() {
 
 void setup() {
     g_prefs.begin("ledhub", false);
+#ifdef ROLE_GATEWAY
+    String savedSsid = g_prefs.getString("wifi_ssid", "");
+    String savedPass = g_prefs.getString("wifi_pass", "");
+    savedSsid.toCharArray(g_wifiSsid, sizeof(g_wifiSsid));
+    savedPass.toCharArray(g_wifiPass, sizeof(g_wifiPass));
+#endif
     pinMode(BUTTON_PIN, INPUT_PULLUP);
     uint32_t baud = g_prefs.getUInt("baud", DEFAULT_BAUD);
     if (digitalRead(BUTTON_PIN) == LOW) {
@@ -615,6 +695,17 @@ void setup() {
 void loop() {
     pollSerial();
     pollIncoming();
+#ifdef ROLE_NODE
+    if (g_haveMaster && millis() - g_lastMasterMs > NODE_TIMEOUT_MS) {
+        g_haveMaster = false;
+        Serial.println("[WIFI] master lost, scanning channels");
+    }
+    if (!g_haveMaster && millis() - g_lastScanMs > 500) {
+        g_lastScanMs = millis();
+        g_scanChannel = (g_scanChannel >= 13) ? 1 : static_cast<uint8_t>(g_scanChannel + 1);
+        esp_wifi_set_channel(g_scanChannel, WIFI_SECOND_CHAN_NONE);
+    }
+#endif
     g_link.loop();
     g_registry.loop(millis());
     pollButton();
@@ -629,6 +720,18 @@ void loop() {
         sendStatusToMaster();
     }
 #else
+    static wl_status_t lastWifi = WL_IDLE_STATUS;
+    const wl_status_t wifiStatus = WiFi.status();
+    if (wifiStatus != lastWifi) {
+        lastWifi = wifiStatus;
+        if (wifiStatus == WL_CONNECTED) {
+            Serial.printf("[WIFI] connected ssid=%s ip=%s ch=%u rssi=%d\n", g_wifiSsid,
+                          WiFi.localIP().toString().c_str(), static_cast<unsigned>(WiFi.channel()),
+                          WiFi.RSSI());
+        } else if (g_wifiSsid[0] != '\0') {
+            Serial.printf("[WIFI] status=%d\n", static_cast<int>(wifiStatus));
+        }
+    }
     for (int index = 1; index <= STRIP_COUNT; ++index) {
         NodeInfo* node = g_registry.byId(static_cast<uint8_t>(index));
         g_stripOnline[index - 1] = node != nullptr && node->online;
@@ -639,7 +742,8 @@ void loop() {
         lastSnapshotMs = millis();
         static char webJson[WEB_STATUS_JSON_MAX];
         format_gateway_status_json(webJson, sizeof(webJson), g_registry, g_baud, millis(),
-                                   static_cast<uint32_t>(ESP.getFreeHeap()), "ALT");
+                                   static_cast<uint32_t>(ESP.getFreeHeap()), "ALT",
+                                   WiFi.localIP().toString().c_str());
         webSetStatusJson(webJson);
     }
     webPoll();

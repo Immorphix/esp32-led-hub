@@ -32,6 +32,10 @@ enum class SerialKind {
     Help,
     NodeList,
     SetNodeId,
+    WifiSsid,
+    WifiPass,
+    WifiOff,
+    WifiStatus,
     Unknown,
 };
 
@@ -42,6 +46,8 @@ struct SerialCommand {
     Rgb rgb{};
     int value = 0;   // яркость, baud, номер узла
     char mac[18] = {};
+    char ssid[33] = {};
+    char pass[65] = {};
     const char* raw = nullptr;
 };
 
@@ -61,6 +67,7 @@ void format_status_json(char* out, size_t cap,
 
 // Агрегированный JSON шлюза: nodes[] + совместимый strips[] для узлов 1/2.
 void format_gateway_status_json(char* out, size_t cap, const NodeRegistry& registry,
-                                uint32_t baud, uint32_t nowMs, uint32_t heap, const char* mode);
+                                uint32_t baud, uint32_t nowMs, uint32_t heap, const char* mode,
+                                const char* staIp = nullptr);
 
 }  // namespace ledhub
