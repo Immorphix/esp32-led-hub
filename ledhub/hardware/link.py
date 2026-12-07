@@ -97,6 +97,17 @@ def probe_board(ser, timeout: float = PROBE_TIMEOUT, ping_interval: float = PROB
     return False
 
 
+def prepare_port(ser) -> None:
+    """CH343: DTR->GPIO0, RTS->EN. Отпускаем GPIO0 и перезагружаем в run-режим."""
+    try:
+        ser.dtr = False
+        ser.rts = True
+        time.sleep(0.15)
+        ser.rts = False
+    except Exception:  # noqa: BLE001
+        pass
+
+
 class SerialLink:
     """Фоновый поток: ищет плату, читает строки, шлёт команды."""
 
@@ -187,6 +198,11 @@ class SerialLink:
             self._connected = False
         if ser is not None:
             try:
+                ser.dtr = False
+                ser.rts = False
+            except Exception:  # noqa: BLE001
+                pass
+            try:
                 ser.close()
             except Exception:  # noqa: BLE001
                 pass
@@ -197,6 +213,11 @@ class SerialLink:
             ser, self._serial = self._serial, None
             self._connected = False
         if ser is not None:
+            try:
+                ser.dtr = False
+                ser.rts = False
+            except Exception:  # noqa: BLE001
+                pass
             try:
                 ser.close()
             except Exception:  # noqa: BLE001
@@ -214,6 +235,8 @@ class SerialLink:
                     ser = serial.Serial(device, baud, timeout=READ_TIMEOUT, write_timeout=0.5)
                 except Exception:  # noqa: BLE001
                     continue
+                prepare_port(ser)
+                time.sleep(0.6)
                 if probe_board(ser):
                     with self._lock:
                         self._serial = ser
@@ -274,6 +297,8 @@ class SerialLink:
             self._baud_raise_failed = True
             self._drop("Не удалось открыть порт на высокой скорости")
             return
+        prepare_port(new_ser)
+        time.sleep(0.6)
         if not probe_board(new_ser):
             try:
                 new_ser.close()

@@ -71,18 +71,15 @@ class LedHubApp:
         for index in self._targets(target):
             state = self.strips[index - 1].with_rgb(rgb)
             self.strips[index - 1] = state
-            scaled = protocol.scale_channels(rgb, state.bright)
-            ok = self.sender.send(f"{index} rgb {scaled[0]} {scaled[1]} {scaled[2]}") and ok
+            ok = self.sender.send(f"{index} rgb {rgb[0]} {rgb[1]} {rgb[2]}") and ok
         return ok
 
     def set_brightness(self, target: int, value: int) -> bool:
         value = max(0, min(100, int(value)))
         ok = True
         for index in self._targets(target):
-            state = self.strips[index - 1].with_bright(value)
-            self.strips[index - 1] = state
-            scaled = state.scaled()
-            ok = self.sender.send(f"{index} rgb {scaled[0]} {scaled[1]} {scaled[2]}") and ok
+            self.strips[index - 1] = self.strips[index - 1].with_bright(value)
+            ok = self.sender.send(f"{index} bri {value}") and ok
         return ok
 
     def request_status(self) -> bool:
@@ -146,6 +143,7 @@ class LedHubApp:
     def apply_night(self, action: scenes.NightAction) -> None:
         for prefix in action.prefixes:
             self.sender.send(f"{prefix} on")
+            self.sender.send(f"{prefix} bri {action.bright}")
             self.sender.send(f"{prefix} rgb {action.rgb[0]} {action.rgb[1]} {action.rgb[2]}")
 
     # ---------- служебное ----------

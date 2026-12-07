@@ -28,17 +28,17 @@ def test_power_commands():
     assert app.strips[0].power is False
 
 
-def test_color_uses_current_brightness():
+def test_color_sends_base_rgb():
     app, sender = make_app()
     app.strips[1] = app.strips[1].with_bright(50)
     app.set_color(2, (255, 100, 0))
-    assert sender.commands == ["2 rgb 127 50 0"]
+    assert sender.commands == ["2 rgb 255 100 0"]
 
 
-def test_brightness_scales_color():
+def test_brightness_sends_bri():
     app, sender = make_app()
     app.set_brightness(1, 40)
-    assert sender.commands == ["1 rgb 102 76 44"]
+    assert sender.commands == ["1 bri 40"]
     assert app.strips[0].bright == 40
 
 
@@ -84,7 +84,10 @@ def test_night_action_window():
     action = app.night_action("23:30")
     assert action is not None
     app.apply_night(action)
-    assert sender.commands == ["1 on", "1 rgb 12 2 0", "2 on", "2 rgb 12 2 0"]
+    assert sender.commands == [
+        "1 on", "1 bri 5", "1 rgb 255 40 0",
+        "2 on", "2 bri 5", "2 rgb 255 40 0",
+    ]
     assert app.night_action("12:00") is None
 
 

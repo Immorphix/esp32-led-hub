@@ -16,6 +16,7 @@
 - Сборка: PlatformIO, pioarduino `61.04.00` (Arduino core 4.0.0 / IDF 6.1), NimBLE-Arduino `^2.6.0`, `partitions_16mb.csv` (nvs намеренно на `0x9000/0x6000`).
 - Env: `gateway` (USB + SoftAP + ESP-NOW, BLE исключён через `build_src_filter`), `node` (BLE-ленты + ESP-NOW).
 - Кадр ESP-NOW: `version, type, node, seq, len, payload, CRC16`; прикладной ACK + 3 ретрая по 80 мс.
+- Протокол: `rgb` — базовый цвет, `bri` — яркость; узел масштабирует один раз (фикс двойного масштабирования в Qt/вебе).
 - Автопоиск: мастер шлёт `Hello`, узел отвечает `HelloAck` (MAC/прошивка/ленты), offline через 6 с.
 - Реализовано: `config.h`, `common.h`, `proto/frame.*`, `proto/serial_proto.*`, `net/espnow_link.*`, `net/registry.*`, `led/lednetwf.*`, `main.cpp` (роли, кнопка, WS2812-индикатор, mac/scan/baud/nodeid).
 - Оба env собираются: Flash 15.8%/19.2%, RAM 14.7%/17.0%. Прошиты esptool 115200: COM7 = gateway (NVS baud 921600), COM5/COM6 = node (115200).
@@ -43,7 +44,7 @@
 - `ledhub/ui/theme.py` — палитра из старого Tk.
 - `ledhub/app.py` — связка: команды, голос, события, ночной сценарий.
 - Тесты: **131 зелёный**, включая characterization против старого `led_hub.py`; гейт «затухание» исправлен (`KNOWN_DIVERGENCES`).
-- Qt (PySide6 6.12.1): каркас начат (`ledhub/ui/qt`: тема, мост, вкладка управления), не завершён; в релиз 2.0.0 не входит.
+- Qt (PySide6): MVP готов — `python -m ledhub`, окно + 3 вкладки (Управление/Сценарии/Устройства), serial-мост, DTR/RTS reset; голос и анимации ещё не перенесены.
 
 ## Strata / Qwen (локальная модель)
 
@@ -69,12 +70,13 @@
 
 ## Ближайшие шаги
 
-1. ~~`nodeid 1/2` и маршрутизация~~ — выполнено: оба узла ONLINE, команды доходят.
-2. Веб-мастер: `esp_http_server`. WS подтверждён локально: `CONFIG_HTTPD_WS_SUPPORT=y` в `esp32s3/sdkconfig`, символы `httpd_ws_*` есть в `libesp_http_server.a`. MVP — `/api/state` раз в секунду + токен, затем WS.
-3. Исправить адресацию node/strip: `2 rgb` должен красить узел 2 целиком (сейчас только вторую ленту).
-4. Qt-оболочка (PySide6): окно + 3 вкладки, тема из `ui/theme.py`, затем убрать Tk.
-5. PyInstaller spec под пакет `ledhub` (PySide6 и pytest уже в `requirements.txt`).
-6. Перенести сценарии и анимации в приложение (fade/cycle/motion) без Tk.
+1. STA-режим шлюза (APSTA), затем доступ к веб-мастеру с ПК по LAN; учесть канал ESP-NOW.
+2. ~~`nodeid 1/2` и маршрутизация~~ — выполнено: оба узла ONLINE, команды доходят.
+3. Веб-мастер: `esp_http_server`. WS подтверждён локально: `CONFIG_HTTPD_WS_SUPPORT=y` в `esp32s3/sdkconfig`, символы `httpd_ws_*` есть в `libesp_http_server.a`. MVP — `/api/state` раз в секунду + токен, затем WS.
+4. Исправить адресацию node/strip: `2 rgb` должен красить узел 2 целиком (сейчас только вторую ленту).
+5. Qt-оболочка (PySide6): окно + 3 вкладки, тема из `ui/theme.py`, затем убрать Tk.
+6. PyInstaller spec под пакет `ledhub` (PySide6 и pytest уже в `requirements.txt`).
+7. Перенести сценарии и анимации в приложение (fade/cycle/motion) без Tk.
 
 ## Правила работы
 
