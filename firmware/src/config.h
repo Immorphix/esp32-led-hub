@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-#define FW_VERSION "2.0.0-dev"
+#define FW_VERSION "2.0.0"
 #define PROTO_VERSION 1
 
 // Роли: ровно одна на сборку.
