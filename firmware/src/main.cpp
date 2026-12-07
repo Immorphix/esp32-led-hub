@@ -173,7 +173,16 @@ void handleLocalSerial(const SerialCommand& cmd) {
             ESP.restart();
             break;
         case SerialKind::Help:
-            Serial.println("[HELP] on/off, rgb R G B, bri 0..100, status, ping, ver, reboot");
+            Serial.println("[HELP] on/off, rgb R G B, bri 0..100, status, ping, ver, mac, scan, baud, nodeid N, reboot");
+            break;
+        case SerialKind::SetNodeId:
+            if (cmd.value >= 1 && cmd.value <= ESPNOW_MAX_NODES) {
+                g_selfId = static_cast<uint8_t>(cmd.value);
+                g_prefs.putUChar("node_id", g_selfId);
+                Serial.printf("[OK] nodeid %u\n", g_selfId);
+            } else {
+                Serial.println("[ERR] nodeid 1..8");
+            }
             break;
         case SerialKind::Baud:
             if (cmd.value >= 9600 && cmd.value <= static_cast<int>(MAX_BAUD)) {
@@ -315,8 +324,7 @@ void handleGatewaySerial(const SerialCommand& cmd) {
                           ESP.getChipModel(), millis(), ESP.getFreeHeap());
             break;
         case SerialKind::NodeList: {
-            Serial.printf("[NODES] count=%u online=%u\n", static_cast<unsigned>(g_registry.count()),
-                          static_cast<unsigned>(g_registry.onlineCount()));
+            Serial.printf("[NODES] count=%u online=%u\n", static_cast<unsigned>(g_registry.count()),                          static_cast<unsigned>(g_registry.onlineCount()));
             for (size_t index = 0; index < ESPNOW_MAX_NODES; ++index) {
                 const NodeInfo& node = g_registry.at(index);
                 if (!node.used) {

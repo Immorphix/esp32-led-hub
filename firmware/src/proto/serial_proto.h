@@ -30,6 +30,7 @@ enum class SerialKind {
     Reboot,
     Help,
     NodeList,
+    SetNodeId,
     Unknown,
 };
 
