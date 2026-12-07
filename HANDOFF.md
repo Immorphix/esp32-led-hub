@@ -18,8 +18,17 @@
 - Кадр ESP-NOW: `version, type, node, seq, len, payload, CRC16`; прикладной ACK + 3 ретрая по 80 мс.
 - Автопоиск: мастер шлёт `Hello`, узел отвечает `HelloAck` (MAC/прошивка/ленты), offline через 6 с.
 - Реализовано: `config.h`, `common.h`, `proto/frame.*`, `proto/serial_proto.*`, `net/espnow_link.*`, `net/registry.*`, `led/lednetwf.*`, `main.cpp` (роли, кнопка, WS2812-индикатор, mac/scan/baud/nodeid).
-- Оба env собираются. Прошиты: COM7 = gateway, COM5/COM6 = node.
-- **Не сделано:** `nodeid 1` / `nodeid 2` на узлах, сквозной тест команд, веб-сервер (HTTP+WS), OTA.
+- Оба env собираются: Flash 15.8%/19.2%, RAM 14.7%/17.0%. Прошиты esptool 115200: COM7 = gateway (NVS baud 921600), COM5/COM6 = node (115200).
+- `nodeid 1` (COM5) и `nodeid 2` (COM6) записаны в NVS, после reboot оба узла ONLINE на шлюзе.
+- Проверено: `1 on`, `2 rgb 255 0 0`, `bri 50` доходят до узлов (см. баг адресации ниже).
+- **Не сделано:** веб-сервер (HTTP+WS), OTA, node-level адресация (сейчас `2 rgb` у узла 2 красит только вторую ленту), статический fallback.
+
+### Прошивка: грабли (Windows)
+
+- `pio run -t upload` на 460800 зависает; рабочий путь — esptool напрямую на 115200 (или `upload_speed = 115200`).
+- esptool печатает Unicode-прогресс: без `PYTHONIOENCODING=utf-8` / UTF-8 консоли падает `UnicodeEncodeError`.
+- pyserial при открытии порта дёргает DTR→GPIO0 и оставляет ESP в DOWNLOAD: нужен `dtr=False` + импульс `rts=True/False` (реализовано в `tools/provision.py`).
+- Провижининг: `python tools/provision.py --node COM5=1 --node COM6=2 --gateway COM7`.
 
 ## Python (ветка `refactor/architecture`)
 
@@ -31,7 +40,7 @@
 - `ledhub/domain/strips.py`, `domain/scenes.py` — состояние лент, fade, ночное окно.
 - `ledhub/ui/theme.py` — палитра из старого Tk.
 - `ledhub/app.py` — связка: команды, голос, события, ночной сценарий.
-- Тесты: **127 зелёных**, включая characterization против старого `led_hub.py`.
+- Тесты: **131 зелёный**, включая characterization против старого `led_hub.py`; гейт «затухание» исправлен (`KNOWN_DIVERGENCES`).
 - Qt (PySide6 6.12.1 установлен) ещё не начат; старый Tk-`led_hub.py` работает как есть.
 
 ## Strata / Qwen (локальная модель)
@@ -42,18 +51,34 @@
 - Конфиг: `%LOCALAPPDATA%\Strata\launch\compact-32k.json`; лог движка там же, `.engine.log`.
 - API: `http://127.0.0.1:8080/v1`, провайдер `strata`.
 
+## Free-LLM Router (пул бесплатных моделей)
+
+- `C:\Users\Xboxmod\.free-llm\bin\free-llm.cmd` (v1.6.2), endpoint `http://127.0.0.1:4000/v1`, провайдер `free-llm` в OpenCode.
+- Запуск: `free-llm start --daemon --port 4000 --host 127.0.0.1`; статус — `free-llm status`, модели — `free-llm models --ready`.
+- Профили для субагентов: `auto`, `auto:coding`, `auto:smart`, `auto:fast`, `auto:long`, `auto:vision`, `auto:reasoning`, `auto:spread`.
+- Квоты общие: при 3 параллельных агентах провайдеры уходят в cooldown («Every configured free model is busy»); запускать 1–2 задачи за раз.
+- Автозапуск: `free-llm service install`.
+
+## OpenCode-плагин oh-my-embedded
+
+- Пакет 0.1.1 — только V1 API, в OpenCode V2 не грузится (`Plugin must export a default definition with an id and ... setup`). Запись `plugin` из `opencode.json` удалена.
+- Ассеты установлены вручную в `~/.config/opencode`: агенты `embedded`, `hardware`, `review-hw` (frontmatter переведён на V2 `permissions`), команды `/flash`, `/debug`, `/review-firmware`, `/bom`, `/power-budget`, скиллы `embedded-engineer`, `embedded-review`, `firmware-debugger`, `pcb-designer`, `component-sourcer`, `circuit-simulator`.
+- Калькуляторы плагина не перенесены; полный V2-адаптер — отдельная задача. `serial-mcp-server`/`mcp-server-gdb` не установлены (есть `cargo`/`uv`).
+
 ## Ближайшие шаги
 
-1. `nodeid 1` на COM5, `nodeid 2` на COM6; на COM7 `nodes` — оба должны быть ONLINE.
-2. Проверить маршрутизацию: `1 on`, `2 rgb 255 0 0`, `bri 50`, общий `status`.
-3. Веб-мастер: SoftAP + HTTP + WebSocket (на core 4.x предпочтительно `esp_http_server`; WS — отдельным лёгким сервером).
+1. ~~`nodeid 1/2` и маршрутизация~~ — выполнено: оба узла ONLINE, команды доходят.
+2. Веб-мастер: `esp_http_server`. WS подтверждён локально: `CONFIG_HTTPD_WS_SUPPORT=y` в `esp32s3/sdkconfig`, символы `httpd_ws_*` есть в `libesp_http_server.a`. MVP — `/api/state` раз в секунду + токен, затем WS.
+3. Исправить адресацию node/strip: `2 rgb` должен красить узел 2 целиком (сейчас только вторую ленту).
 4. Qt-оболочка (PySide6): окно + 3 вкладки, тема из `ui/theme.py`, затем убрать Tk.
-5. PyInstaller spec под пакет `ledhub` + `requirements.txt` (PySide6, pytest).
-6. Хвосты из `TODO.md`: баг «затухание» в гейте, `time.sleep` в baud-negotiation, `errors=ignore` в serial.
+5. PyInstaller spec под пакет `ledhub` (PySide6 и pytest уже в `requirements.txt`).
+6. Перенести сценарии и анимации в приложение (fade/cycle/motion) без Tk.
 
 ## Правила работы
 
-- Дробить задачи и делегировать: облако — `explore`/`general` с моделью `opencode-go/subq-savant-1.4-free`; локальные — `local-reader`/`local-shell`, строго по одному.
+- Дробить задачи и делегировать: мелкие правки — `local-editor` (локальный qwen), разбор файлов — `local-reader`, сборки и команды — `local-shell`; локальные агенты строго по одному.
+- Простые задачи (поиск в интернете, мелкое чтение) — бесплатным моделям `explore`/`general` (`opencode-go/subq-savant-1.4-free`).
+- Архитектура, дизайн решений и приёмка — на главном агенте.
 - Кириллица: консоль UTF-8 (`[Console]::OutputEncoding`), файлы читать инструментом `read`, не `Get-Content`.
 - Файл ≤ 80 КБ читать целиком, больше — кусками по ~400 строк.
 - GUI-приложение (Strata) запускает пользователь сам в cmd, чтобы видеть прогресс.
