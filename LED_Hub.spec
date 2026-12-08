@@ -1,63 +1,49 @@
 # -*- mode: python ; coding: utf-8 -*-
 #
-# PyInstaller spec for LED_Hub.
-# Build with:  pyinstaller --noconfirm --clean LED_Hub.spec
+# PyInstaller spec for the Qt/PySide6 LED Hub (python -m ledhub).
+# Build:  python -m PyInstaller --noconfirm --clean LED_Hub.spec
 #
-# NOTE: the vosk model "vosk-model-small-ru-0.22" is intentionally NOT bundled.
-# Place the model folder next to the built exe (dist\LED_Hub\) before running,
-# or point VOSK_MODEL_PATH / config at its location.
+# The Vosk model "vosk-model-small-ru-0.22" is NOT bundled: keep it next to
+# LED_Hub.exe or set LEDHUB_VOSK_MODEL. Vosk runtime DLLs ARE collected.
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_all, collect_submodules
 
-hiddenimports = [
-    # vosk: C-extension + data files loaded dynamically
-    'vosk',
-    # pyaudio: _portaudio extension module
-    'pyaudio',
-    # tray icon
-    'pystray',
-    # PIL (ImageDraw used for generated icons)
-    'PIL',
-    'PIL.Image',
-    'PIL.ImageDraw',
-    # hotkeys / serial devices
-    'keyboard',
-    'serial',
-    'serial.tools.list_ports',
+vosk_datas, vosk_binaries, vosk_hiddenimports = collect_all("vosk")
+
+hiddenimports = vosk_hiddenimports + collect_submodules("pyaudio") + [
+    "serial",
+    "serial.tools.list_ports",
+    "PySide6.QtCore",
+    "PySide6.QtGui",
+    "PySide6.QtWidgets",
 ]
 
-# Make sure all vosk submodules are present (ctypes bindings etc.)
-hiddenimports += collect_submodules('vosk')
-
 a = Analysis(
-    ['led_hub.py'],
+    ["run_ledhub.py"],
     pathex=[],
-    binaries=[],
-    datas=[],  # no extra data files; model is shipped separately next to the exe
+    binaries=vosk_binaries,
+    datas=vosk_datas,
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
     excludes=[],
-    win_no_prefer_redirects=False,
-    win_private_assemblies=False,
-    cipher=None,
     noarchive=False,
 )
 
-pyz = PYZ(a.pure, a.zipped_data, cipher=None)
+pyz = PYZ(a.pure)
 
 exe = EXE(
     pyz,
     a.scripts,
     [],
     exclude_binaries=True,
-    name='LED_Hub',
+    name="LED_Hub",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
-    console=False,  # windowed: no console window
+    console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
@@ -68,10 +54,9 @@ exe = EXE(
 coll = COLLECT(
     exe,
     a.binaries,
-    a.zipfiles,
     a.datas,
     strip=False,
     upx=False,
     upx_exclude=[],
-    name='LED_Hub',
+    name="LED_Hub",
 )
