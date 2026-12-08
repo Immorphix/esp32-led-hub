@@ -34,6 +34,9 @@
 - [x] `PROTO_VERSION` 2 (статус 16 байт, `static_assert`), прошиты все платы 2.1.0
 - [x] README: раздел «Дубли узлов и BLE-арбитраж» + ограничение NVS-пароля
 - [x] Обновить `main`, push, тег `v2.1.0`, GitHub Release с двумя zip
+- [x] `PROTO_VERSION 3` / 2.2.0: MAC ленты в статусе, `scan` через шлюз,
+  `node N mac S <mac>` / `mac clear`, все три платы прошиты
+- [ ] Выпустить 2.2.0 (тег, zip, GitHub Release) после живого теста микрофона
 - [ ] P3 после 2.1: проверять результат `disconnect` в `stopSta`; не тримить
   пробелы в SSID/пароле; логировать остальные статусы `begin`
 
@@ -43,6 +46,7 @@
 - [x] Голос: Vosk-worker, кнопка микрофона, статусы, stable partial, cooldown
 - [x] Анимации fade/cycle/motion в Qt (QTimer) + «Тест движения»
 - [x] PyInstaller spec под `ledhub` + PySide6 (`run_ledhub.py`, onedir)
+- [x] Вкладка «Устройства»: таблица узлов/лент, BLE-скан, привязка/очистка MAC, имена
 - [ ] Живой тест микрофона с реальной речью (fake backend и offscreen — зелёные)
 - [ ] Скрытие/пометка standby-узла (`BLE 0/2`)
 - [ ] Индикатор трея
@@ -73,7 +77,7 @@
 
 ## Тесты и инфра
 
-- [x] `pytest`: 148 passed (включая offscreen Qt и fake Vosk backend)
+- [x] `pytest`: 155 passed (включая offscreen Qt, fake Vosk backend и вкладку устройств)
 - [x] `tools/provision.py` (CH343 reset, nodeid, nodes)
 - [x] `tools/set_wifi.py` (скрытый ввод пароля)
 - [x] README, HANDOFF, RELEASE_NOTES v2.0.0 / v2.1.0

@@ -47,15 +47,20 @@
 - PlatformIO pioarduino `61.04.00` (Arduino core 4.0.0 / IDF 6.1), NimBLE 2.6,
   `partitions_16mb.csv`; env `gateway` (USB+SoftAP+ESP-NOW+HTTP, без BLE) и
   `node` (BLE-ленты+ESP-NOW, без web).
-- Сборка: gateway RAM 22.3% / Flash 16.7%, node 17.1% / 19.2%.
+- Сборка 2.2.0: gateway RAM 22.3% / Flash 16.8%, node 17.2% / 19.3%.
 - STA: `WiFi.mode(WIFI_AP_STA)`, `WiFi.begin` из NVS; узлы при потере мастера
   >6 с сканируют каналы 1..11 по 500 мс (world-safe country `"01"`) и находят
   шлюз.
 - Команды: `wifi ssid <ssid>`, `wifi pass <pass>`, `wifi off`, `wifi` (статус);
   только на gateway. `sta_ip` в `/api/state` и на странице.
-- BLE-статус: `WireStrip` = 6 байт (+`ble`), `StatusPayload` = 16 байт
-  (12 лент + 4 uptime). JSON отдаёт `ble` на ленту; страница показывает
-  `BLE 2/2` и бейджи.
+- `PROTO_VERSION 3`; `WireStrip` = 12 байт (power/bri/rgb/`ble`/MAC ленты),
+  `StatusPayload` = 28 байт. JSON отдаёт `ble` и `bleMac` на ленту;
+  страница показывает `BLE 2/2` и бейджи.
+- BLE-скан: gateway `scan` → команда `CmdKind::Scan` всем online-узлам;
+  узел отдаёт найденные LEDnetWF кадрами `MsgType::BleDevice`
+  (`[FOUND] device <mac> <rssi> <name>`); MAC для UI разворачивается из LE.
+- MAC ленты: `node <id> mac <1|2> <mac>` → `MsgType::SetStripMac`;
+  `node <id> mac clear <1|2>` пишет `00:00:...`; `mac show` печатает кэш.
 - ESP-NOW: кадры из callback складываются в очередь и разбираются в `loop()`;
   ACK + 3 ретрая по 80 мс; дедуп seq; `fw` санитизируется; JSON 6 КБ.
 - Веб-мастер: `esp_http_server`, `/`, `/api/state`, `/api/cmd` с токеном,
@@ -108,31 +113,38 @@
   `ui/qt/animation_controller.py` на QTimer; кнопки «Затухание/Перелив/Стоп»
   и «Тест движения» в «Сценариях». Ручная команда/кнопка платы отменяет
   анимацию; ночной режим не вмешивается, пока анимация активна.
+- **Устройства:** вкладка показывает таблицу узлов/лент из `status json`
+  (ONLINE, BLE, MAC узла, `bleMac`, имя), BLE-скан `[FOUND]`, привязку/
+  очистку MAC и имена по MAC (`config.ble_names`). Проверено на COM7:
+  таблица 4 строки, скан нашёл `E4:98:BB:3D:AF:AA`, clear/set восстановили.
 - **PyInstaller:** `run_ledhub.py` + `LED_Hub.spec` (onedir, PySide6, Vosk
-  DLL), `build_exe.bat`; модель внешняя. Тесты — **148 зелёных**, включая
-  offscreen Qt.
+  DLL), `build_exe.bat`; модель внешняя. Тесты — **155 зелёных**, включая
+  offscreen Qt и вкладку устройств.
 - **Не перенесено:** индикатор трея; живой тест микрофона с реальной речью
   ещё не проводился (fake backend + offscreen покрыты). Старый Tk
   `led_hub.py` — legacy.
 
 ## Git / релиз
 
-- Ветка `feat/qt-voice-animations` — Qt-голос, анимации, PyInstaller;
-  база — `main` после v2.1.0. Рабочая ветка прошивки `fix/p2-proto` уже
-  влита; `refactor/architecture`, `main` и `origin/main` — на `122dd31`.
+- Ветка `feat/qt-voice-animations` — Qt-голос, анимации, PyInstaller,
+  вкладка устройств, прошивка 2.2.0/`PROTO_VERSION 3`; база — `main` после
+  v2.1.0. Ветка прошивки `fix/p2-proto` уже влита; `main`/`origin/main` —
+  на `122dd31`. Все три платы прошиты 2.2.0 (gateway + оба узла).
 - **v2.1.0** — тег `v2.1.0` (коммит `cbb008f`), GitHub Release опубликован
   2026-12-08 с ассетами `ledhub-2.1.0-{gateway,node}.zip` (SHA-256 в
   релиз-нотах). Те же архивы — в `dist/release`.
 - v2.0.0 — тег `eca49f7`, GitHub Release с gateway/node zip.
-- `README.md` — под 2.1: прошивка, provision, set_wifi, поиск IP, веб-мастер,
-  дубли/BLE-арбитраж, NVS-пароль, Qt-голос/анимации и сборка `.exe`.
+- `README.md` — под 2.2 (dev): прошивка, provision, set_wifi, поиск IP,
+  веб-мастер, дубли/BLE-арбитраж, NVS-пароль, Qt-голос/анимации/устройства
+  и сборка `.exe`. Релиз 2.2.0 ещё не выпущен.
 
 ## Следующие шаги (порядок)
 
 1. Живой тест микрофона: `python -m ledhub`, кнопка «Включить микрофон»,
    фразы «включи свет», «затухни через 5 секунд», «перелив». Проверить
-   модель/микрофон и отсутствие ложных срабатываний. После этого влить
-   `feat/qt-voice-animations` в `main` (при желании — 2.2.0).
+   модель/микрофон и отсутствие ложных срабатываний. Затем влить
+   `feat/qt-voice-animations` в `main` и выпустить **2.2.0**
+   (прошивка 2.2.0/PROTO 3 + Qt-голос/анимации/устройства).
 2. P3: результат `disconnect` в `stopSta`; пробелы в SSID/пароле;
    остальные статусы `begin`. WebSocket, OTA, шифрование, статический
    fallback, per-node MAC/`mac clear`, UI для одного узла/standby,
