@@ -3,8 +3,8 @@
 
 #include <cstdint>
 
-#define FW_VERSION "2.0.0"
-#define PROTO_VERSION 1
+#define FW_VERSION "2.1.0"
+#define PROTO_VERSION 2
 
 // Роли: ровно одна на сборку.
 #if defined(ROLE_GATEWAY) && defined(ROLE_NODE)

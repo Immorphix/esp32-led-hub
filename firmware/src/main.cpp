@@ -3,6 +3,7 @@
 #include <Preferences.h>
 #include <WiFi.h>
 #include <esp_wifi.h>
+#include <esp_err.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 
@@ -53,6 +54,8 @@ char g_wifiPass[65] = {};
 uint32_t g_lastMasterMs = 0;
 uint32_t g_lastScanMs = 0;
 uint8_t g_scanChannel = ESPNOW_CHANNEL;
+// Default WiFi country "01" разрешает 1..11; 12/13 дают ESP_ERR_INVALID_ARG.
+constexpr uint8_t SCAN_CHANNEL_MAX = 11;
 #endif
 
 #ifdef ROLE_NODE
@@ -145,6 +148,22 @@ void printPortState() {
 
 StripState& localState(int stripIndex) {
     return g_strips.state(stripIndex);
+}
+
+bool setChannel(uint8_t channel) {
+    const esp_err_t err = esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE);
+    if (err == ESP_OK) {
+        return true;
+    }
+    static uint8_t lastLogged = 0;
+    static uint32_t lastLogMs = 0;
+    if (channel != lastLogged || millis() - lastLogMs > 10000) {
+        lastLogged = channel;
+        lastLogMs = millis();
+        Serial.printf("[WIFI] channel %u failed: %s\n",
+                      static_cast<unsigned>(channel), esp_err_to_name(err));
+    }
+    return false;
 }
 
 void applyLocal(const CommandPayload& cmd) {
@@ -340,6 +359,47 @@ bool routeByStrip(int strip, CommandPayload cmd) {
     return routeCommand(static_cast<uint8_t>(strip), cmd);
 }
 
+// AP уже поднят — не трогаем его канал: при AP_STA канал AP следует за STA,
+// и повторный softAP(ch=11) может рассинхронизировать каналы.
+void ensureAp() {
+    if (WiFi.softAPIP() != IPAddress(0, 0, 0, 0)) {
+        return;
+    }
+    if (!WiFi.softAP(WEB_AP_SSID, WEB_AP_PASSWORD, ESPNOW_CHANNEL)) {
+        Serial.println("[AP] softAP failed");
+    }
+}
+
+void startSta() {
+    if (g_wifiSsid[0] == '\0' || g_wifiPass[0] == '\0') {
+        return;
+    }
+    if (!WiFi.mode(WIFI_AP_STA)) {
+        Serial.println("[WIFI] AP_STA mode failed");
+        return;
+    }
+    ensureAp();
+    WiFi.setAutoReconnect(true);
+    WiFi.disconnect();
+    if (WiFi.begin(g_wifiSsid, g_wifiPass) == WL_CONNECT_FAILED) {
+        Serial.println("[WIFI] begin failed");
+        return;
+    }
+    Serial.printf("[WIFI] connecting to %s\n", g_wifiSsid);
+}
+
+void stopSta() {
+    WiFi.setAutoReconnect(false);
+    WiFi.disconnect(true, true);  // выключить STA и стереть сохранённую сеть
+    WiFi.mode(WIFI_AP);
+    ensureAp();
+    const esp_err_t err = esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE);
+    if (err != ESP_OK) {
+        Serial.printf("[WIFI] channel %u failed: %s\n", ESPNOW_CHANNEL,
+                      esp_err_to_name(err));
+    }
+}
+
 void handleGatewaySerial(const SerialCommand& cmd) {
     CommandPayload wire;
     wire.strip = static_cast<uint8_t>(cmd.strip);
@@ -403,31 +463,24 @@ void handleGatewaySerial(const SerialCommand& cmd) {
             g_wifiSsid[sizeof(g_wifiSsid) - 1] = '\0';
             g_prefs.putString("wifi_ssid", g_wifiSsid);
             Serial.printf("[WIFI] ssid saved: %s\n", g_wifiSsid);
-            if (g_wifiPass[0] != '\0') {
-                WiFi.mode(WIFI_AP_STA);
-                WiFi.begin(g_wifiSsid, g_wifiPass);
-                Serial.println("[WIFI] connecting");
-            }
+            startSta();
             break;
         case SerialKind::WifiPass:
             std::strncpy(g_wifiPass, cmd.pass, sizeof(g_wifiPass) - 1);
             g_wifiPass[sizeof(g_wifiPass) - 1] = '\0';
             g_prefs.putString("wifi_pass", g_wifiPass);
             Serial.println("[WIFI] pass saved");
-            if (g_wifiSsid[0] != '\0') {
-                WiFi.mode(WIFI_AP_STA);
-                WiFi.begin(g_wifiSsid, g_wifiPass);
-                Serial.println("[WIFI] connecting");
-            }
+            startSta();
             break;
         case SerialKind::WifiOff:
-            WiFi.disconnect(true);
-            WiFi.mode(WIFI_AP_STA);
+            stopSta();
             g_wifiSsid[0] = '\0';
             g_wifiPass[0] = '\0';
             g_prefs.remove("wifi_ssid");
             g_prefs.remove("wifi_pass");
-            Serial.println("[WIFI] off");
+            Serial.printf("[WIFI] off ap=%s ch=%u\n",
+                          WiFi.softAPIP().toString().c_str(),
+                          static_cast<unsigned>(WiFi.channel()));
             break;
         case SerialKind::WifiStatus:
             Serial.printf("[WIFI] status=%d ssid=%s ip=%s ch=%u rssi=%d\n",
@@ -631,18 +684,27 @@ void updateStatusLed() {
 void setupRadio() {
 #ifdef ROLE_GATEWAY
     WiFi.mode(WIFI_AP_STA);
-    const bool apOk = WiFi.softAP(WEB_AP_SSID, WEB_AP_PASSWORD, ESPNOW_CHANNEL);
-    Serial.printf("[AP] %s ip=%s ch=%u %s\n", WEB_AP_SSID,
-                  WiFi.softAPIP().toString().c_str(), ESPNOW_CHANNEL,
-                  apOk ? "ok" : "FAILED");
-    if (g_wifiSsid[0] != '\0' && g_wifiPass[0] != '\0') {
-        WiFi.begin(g_wifiSsid, g_wifiPass);
-        Serial.printf("[WIFI] connecting to %s\n", g_wifiSsid);
-    }
+    ensureAp();
+    Serial.printf("[AP] %s ip=%s ch=%u\n", WEB_AP_SSID,
+                  WiFi.softAPIP().toString().c_str(), ESPNOW_CHANNEL);
+    startSta();
 #else
-    WiFi.mode(WIFI_STA);
-    WiFi.disconnect();
-    esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE);
+    // Узел никогда не подключается к роутеру. Стираем STA-креды, оставшиеся
+    // от gateway-прошивки: иначе автоподключение уводит радио с канала ESP-NOW.
+    // Пустая STA-конфигурация должна попасть в NVS, поэтому на время очистки
+    // включаем FLASH-storage. begin(false) ждёт STA_START и не вызывает connect().
+    WiFi.persistent(true);
+    WiFi.setAutoReconnect(false);
+    if (!WiFi.STA.begin(false)) {
+        Serial.println("[WIFI] sta start failed");
+    }
+    if (!WiFi.disconnect(false, true)) {
+        Serial.println("[WIFI] sta config erase failed");
+    }
+    WiFi.persistent(false);
+    if (!setChannel(ESPNOW_CHANNEL)) {
+        Serial.println("[WIFI] channel 11 failed, ESP-NOW might not work");
+    }
 #endif
     WiFi.setSleep(false);
 }
@@ -703,8 +765,11 @@ void loop() {
     }
     if (!g_haveMaster && millis() - g_lastScanMs > 500) {
         g_lastScanMs = millis();
-        g_scanChannel = (g_scanChannel >= 13) ? 1 : static_cast<uint8_t>(g_scanChannel + 1);
-        esp_wifi_set_channel(g_scanChannel, WIFI_SECOND_CHAN_NONE);
+        const uint8_t next =
+            (g_scanChannel >= SCAN_CHANNEL_MAX) ? 1
+                                                : static_cast<uint8_t>(g_scanChannel + 1);
+        setChannel(next);  // ошибку логирует helper, скан идёт дальше в любом случае
+        g_scanChannel = next;
     }
 #endif
     g_link.loop();
