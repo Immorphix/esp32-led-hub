@@ -95,6 +95,27 @@ def _clean_names(value: Any, default: list[str]) -> list[str]:
     return cleaned
 
 
+def _clean_ble_names(value: Any) -> dict[str, str]:
+    """Имена BLE-лент по MAC: только валидные MAC и непустые имена."""
+    if not isinstance(value, Mapping):
+        return {}
+    result: dict[str, str] = {}
+    for mac, name in value.items():
+        if not isinstance(mac, str) or not isinstance(name, str):
+            continue
+        key = mac.strip().lower()
+        if (
+            len(key) != 17
+            or any(key[i] != ":" for i in range(2, 17, 3))
+            or not all(c in "0123456789abcdef" for i, c in enumerate(key) if i % 3 != 2)
+        ):
+            continue
+        clean = " ".join(name.split())[:32]
+        if clean:
+            result[key] = clean
+    return result
+
+
 def _motion_from(raw: Any, default: MotionScene) -> MotionScene:
     if not isinstance(raw, Mapping):
         return default
@@ -139,6 +160,7 @@ class AppConfig:
         default_factory=lambda: [dict(state) for state in DEFAULT_STRIP_STATES]
     )
     strip_names: list[str] = field(default_factory=lambda: list(DEFAULT_STRIP_NAMES))
+    ble_names: dict[str, str] = field(default_factory=dict)
     target: int = DEFAULT_TARGET
     port: str | None = DEFAULT_PORT
     baud: int | None = DEFAULT_BAUD
@@ -151,6 +173,7 @@ class AppConfig:
         return {
             "strip_states": [dict(state) for state in self.strip_states],
             "strip_names": list(self.strip_names),
+            "ble_names": dict(self.ble_names),
             "target": self.target,
             "port": self.port,
             "baud": self.baud,
@@ -205,6 +228,7 @@ class AppConfig:
         return cls(
             strip_states=strip_states,
             strip_names=_clean_names(data.get("strip_names"), defaults.strip_names),
+            ble_names=_clean_ble_names(data.get("ble_names")),
             target=_as_int(data.get("target"), defaults.target),
             port=port,
             baud=baud,

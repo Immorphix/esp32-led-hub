@@ -167,6 +167,7 @@ class LedHubApp:
         return AppConfig(
             strip_states=states,
             strip_names=list(self.config.strip_names),
+            ble_names=dict(self.config.ble_names),
             target=self.config.target,
             port=self.config.port,
             baud=self.config.baud,

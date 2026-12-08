@@ -27,7 +27,15 @@ def test_round_trip_mapping():
 
 def test_mapping_key_order_matches_old_save():
     mapping = config.AppConfig().to_mapping()
-    assert list(mapping) == ["strip_states", "strip_names", "target", "port", "baud", "scenarios"]
+    assert list(mapping) == [
+        "strip_states",
+        "strip_names",
+        "ble_names",
+        "target",
+        "port",
+        "baud",
+        "scenarios",
+    ]
     assert list(mapping["scenarios"]) == ["motion", "night"]
 
 
@@ -109,3 +117,16 @@ def test_save_and_load(tmp_path):
 
 def test_save_swallows_errors(tmp_path):
     config.save(config.AppConfig(), tmp_path / "no_dir" / "cfg.json")
+
+
+def test_ble_names_are_cleaned():
+    cfg = config.AppConfig.from_mapping(
+        {
+            "ble_names": {
+                " E4:98:BB:79:65:17 ": "  Спальня  ",
+                "bad": "x",
+                "e4:98:bb:3d:af:aa": "",
+            }
+        }
+    )
+    assert cfg.ble_names == {"e4:98:bb:79:65:17": "Спальня"}
