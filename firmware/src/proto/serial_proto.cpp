@@ -253,6 +253,14 @@ bool parse_serial_line(const char* line, SerialCommand& out) {
         out.kind = SerialKind::MacShow;
     } else if (equals(p, "mac reset")) {
         out.kind = SerialKind::MacReset;
+    } else if (starts_with(p, "mac clear ")) {
+        const char* arg = p + 10;
+        if ((arg[0] == '1' || arg[0] == '2') && arg[1] == '\0') {
+            out.kind = SerialKind::MacClear;
+            out.strip = arg[0] - '0';
+        } else {
+            return false;
+        }
     } else if (starts_with(p, "mac ")) {
         const char* arg = p + 4;
         int idx = 0;
@@ -388,11 +396,14 @@ void format_gateway_status_json(char* out, size_t cap, const NodeRegistry& regis
                 strip.b = 0;
             }
             n = std::snprintf(out + used, cap - used,
-                              "%s{\"id\":%d,\"power\":%s,\"ble\":%s,\"bright\":%u,"
-                              "\"r\":%u,\"g\":%u,\"b\":%u}",
+                              "%s{\"id\":%d,\"power\":%s,\"ble\":%s,"
+                              "\"bleMac\":\"%02X:%02X:%02X:%02X:%02X:%02X\","
+                              "\"bright\":%u,\"r\":%u,\"g\":%u,\"b\":%u}",
                               (i == 0) ? "" : ",", i + 1,
                               strip.power ? "true" : "false",
                               strip.ble ? "true" : "false",
+                              strip.mac[0], strip.mac[1], strip.mac[2],
+                              strip.mac[3], strip.mac[4], strip.mac[5],
                               static_cast<unsigned>(strip.bright),
                               static_cast<unsigned>(strip.r),
                               static_cast<unsigned>(strip.g),
@@ -422,6 +433,7 @@ void format_gateway_status_json(char* out, size_t cap, const NodeRegistry& regis
         n = std::snprintf(out + used, cap - used,
                           "%s{\"id\":%d,\"mac\":\"%02X:%02X:%02X:%02X:%02X:%02X\","
                           "\"online\":%s,\"rssi\":%d,\"power\":%s,\"ble\":%s,"
+                          "\"bleMac\":\"%02X:%02X:%02X:%02X:%02X:%02X\","
                           "\"r\":%u,\"g\":%u,\"b\":%u,\"bright\":%u}",
                           (i == 0) ? "" : ",", i + 1,
                           node != nullptr ? node->mac[0] : 0,
@@ -434,6 +446,8 @@ void format_gateway_status_json(char* out, size_t cap, const NodeRegistry& regis
                           node != nullptr ? node->rssi : 0,
                           strip.power ? "true" : "false",
                           strip.ble ? "true" : "false",
+                          strip.mac[0], strip.mac[1], strip.mac[2],
+                          strip.mac[3], strip.mac[4], strip.mac[5],
                           static_cast<unsigned>(strip.r),
                           static_cast<unsigned>(strip.g),
                           static_cast<unsigned>(strip.b),

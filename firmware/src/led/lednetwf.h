@@ -8,6 +8,12 @@
 
 namespace ledhub {
 
+struct BleDeviceInfo {
+    uint8_t mac[6] = {};
+    int8_t rssi = 0;
+    char name[24] = {};
+};
+
 class LedNetWf {
 public:
     // Инициализация NimBLE. Вызывать один раз в setup().
@@ -34,6 +40,15 @@ public:
 
     // Принудительный рескан.
     void requestScan(uint32_t durationMs = 3000);
+
+    // Результаты BLE-скана для UI: false — очередь пуста.
+    bool popFound(BleDeviceInfo& out);
+
+    // MAC ленты в порядке записи ("AA:BB:..." -> out[0]=AA).
+    void getMacBytes(int strip, uint8_t out[6]) const;
+
+    // Забыть MAC ленты (00:00:...): лента отключается.
+    bool clearMac(int strip);
 
     StripState& state(int strip);              // 1..2
     const StripState& state(int strip) const;  // 1..2
