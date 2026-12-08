@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -26,6 +26,12 @@ from ...ui import theme
 
 
 class ControlTab(QWidget):
+    mic_toggle_requested = Signal()
+    fade_requested = Signal(int)
+    cycle_requested = Signal(int)
+    animation_stop_requested = Signal()
+    manual_command = Signal()
+
     def __init__(self, app, link, on_change, log, parent=None) -> None:
         super().__init__(parent)
         self.app = app
@@ -71,6 +77,7 @@ class ControlTab(QWidget):
         layout.addLayout(status_row)
 
         layout.addWidget(self._build_target())
+        layout.addWidget(self._build_voice())
 
         self.power = QCheckBox("Питание ВКЛ")
         self.power.stateChanged.connect(self._apply_power)
@@ -78,6 +85,7 @@ class ControlTab(QWidget):
 
         layout.addWidget(self._build_brightness())
         layout.addWidget(self._build_color())
+        layout.addWidget(self._build_animation())
 
         self.log_view = QTextEdit()
         self.log_view.setObjectName("log")
@@ -150,6 +158,34 @@ class ControlTab(QWidget):
         grid.addWidget(label, row, 2)
         return slider
 
+    def _build_voice(self) -> QGroupBox:
+        box = QGroupBox("Голосовое управление")
+        row = QHBoxLayout(box)
+        self.mic_button = QPushButton("🎤 Включить микрофон")
+        self.mic_button.clicked.connect(lambda: self.mic_toggle_requested.emit())
+        row.addWidget(self.mic_button)
+        self.voice_status = QLabel("Микрофон выключен")
+        self.voice_status.setObjectName("muted")
+        row.addWidget(self.voice_status, 1)
+        self.voice_last = QLabel("—")
+        self.voice_last.setObjectName("muted")
+        row.addWidget(self.voice_last)
+        return box
+
+    def _build_animation(self) -> QGroupBox:
+        box = QGroupBox("Анимации")
+        row = QHBoxLayout(box)
+        fade = QPushButton("Затухание 10 с")
+        fade.clicked.connect(lambda: self.fade_requested.emit(self._target()))
+        cycle = QPushButton("Перелив")
+        cycle.clicked.connect(lambda: self.cycle_requested.emit(self._target()))
+        stop = QPushButton("Стоп")
+        stop.clicked.connect(lambda: self.animation_stop_requested.emit())
+        for button in (fade, cycle, stop):
+            row.addWidget(button)
+        row.addStretch(1)
+        return box
+
     # ---------- действия ----------
 
     def _target(self) -> int:
@@ -164,6 +200,7 @@ class ControlTab(QWidget):
     def _apply_power(self, _state: int) -> None:
         if self._updating:
             return
+        self.manual_command.emit()
         on = self.power.isChecked()
         self.app.set_power(self._target(), on)
         self.log(f"Питание: {'ВКЛ' if on else 'ВЫКЛ'}")
@@ -177,6 +214,7 @@ class ControlTab(QWidget):
     def _send_brightness(self) -> None:
         if self._updating:
             return
+        self.manual_command.emit()
         value = self.bright.value()
         self.app.set_brightness(self._target(), value)
         self.log(f"Яркость: {value}%")
@@ -193,12 +231,14 @@ class ControlTab(QWidget):
     def _send_color(self) -> None:
         if self._updating:
             return
+        self.manual_command.emit()
         rgb = self._rgb()
         self.app.set_color(self._target(), rgb)
         self.log(f"Цвет: {rgb}")
         self.on_change()
 
     def _apply_preset(self, rgb: tuple[int, int, int]) -> None:
+        self.manual_command.emit()
         self._updating = True
         self.r_slider.setValue(rgb[0])
         self.g_slider.setValue(rgb[1])
@@ -213,6 +253,7 @@ class ControlTab(QWidget):
     def _on_target_changed(self, checked: bool) -> None:
         if not checked or self._updating:
             return
+        self.manual_command.emit()
         self.app.config = replace(self.app.config, target=self._target())
         self.sync_from_app()
         self.on_change()
@@ -266,3 +307,15 @@ class ControlTab(QWidget):
             text = state.message or "нет связи"
             self.port_label.setStyleSheet(f"color: {theme.MUTED};")
         self.port_label.setText(f"Порт: {text}")
+
+    def set_voice_status(self, text: str, error: bool = False) -> None:
+        self.voice_status.setText(text)
+        self.voice_status.setStyleSheet(f"color: {theme.ERROR};" if error else "")
+
+    def set_voice_running(self, running: bool) -> None:
+        self.mic_button.setText(
+            "🛑 Выключить микрофон" if running else "🎤 Включить микрофон"
+        )
+
+    def set_voice_last(self, text: str) -> None:
+        self.voice_last.setText(f"«{text}»" if text else "—")
