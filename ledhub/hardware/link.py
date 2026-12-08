@@ -19,7 +19,7 @@ from ..hardware.protocol import BoardEvent, parse_line
 
 BAUD_CANDIDATES = (2000000, 1500000, 921600, 460800, 230400, 115200, 57600)
 NEGOTIATED_BAUD = 921600
-PROBE_TIMEOUT = 1.2
+PROBE_TIMEOUT = 2.0
 PROBE_PING_INTERVAL = 0.2
 DETECT_COOLDOWN = 10.0
 STATUS_INTERVAL = 4.0
@@ -95,6 +95,22 @@ def probe_board(ser, timeout: float = PROBE_TIMEOUT, ping_interval: float = PROB
             if STATUS_MARKER in buf or READY_MARKER in buf:
                 return True
     return False
+
+
+def looks_busy(exc: Exception) -> bool:
+    """Порт занят другим приложением (Windows отдаёт PermissionError)."""
+    chain: list[BaseException] = [exc]
+    cause = exc.__cause__ or exc.__context__
+    while cause is not None and cause not in chain:
+        chain.append(cause)
+        cause = cause.__cause__ or cause.__context__
+    text = " ".join(str(item).lower() for item in chain)
+    return (
+        "permission" in text
+        or "access is denied" in text
+        or "отказано в доступе" in text
+        or "winerror 5" in text
+    )
 
 
 def prepare_port(ser) -> None:
@@ -228,13 +244,17 @@ class SerialLink:
         for device in order:
             if not self._running.is_set():
                 return False
+            opened = False
+            busy = False
             for baud in baud_order(self.last_baud):
                 if not self._running.is_set():
                     return False
                 try:
                     ser = serial.Serial(device, baud, timeout=READ_TIMEOUT, write_timeout=0.5)
-                except Exception:  # noqa: BLE001
+                except Exception as exc:  # noqa: BLE001
+                    busy = busy or looks_busy(exc)
                     continue
+                opened = True
                 prepare_port(ser)
                 time.sleep(0.6)
                 if probe_board(ser):
@@ -252,7 +272,11 @@ class SerialLink:
                     ser.close()
                 except Exception:  # noqa: BLE001
                     pass
-            self._emit_state(LinkState(False, message=f"Проверен {device}: это не плата"))
+            if not opened:
+                reason = "занят другим приложением" if busy else "недоступен"
+                self._emit_state(LinkState(False, message=f"{device}: {reason}"))
+            else:
+                self._emit_state(LinkState(False, message=f"{device}: плата не ответила"))
         self._emit_state(LinkState(False, message="Плата ESP32 не найдена"))
         return False
 

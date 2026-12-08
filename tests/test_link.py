@@ -83,6 +83,74 @@ def test_probe_handles_write_error():
     assert link.probe_board(ser, timeout=0.3, ping_interval=0.01) is False
 
 
+def test_looks_busy_detects_permission_error():
+    exc = link.serial.SerialException(
+        "could not open port 'COM7': PermissionError(13, 'Отказано в доступе.')"
+    )
+    assert link.looks_busy(exc) is True
+
+
+def test_looks_busy_ignores_other_errors():
+    assert link.looks_busy(link.serial.SerialException("could not open port 'COM9'")) is False
+
+
+def test_detect_reports_busy_port(monkeypatch):
+    def refuse(*_args, **_kwargs):
+        raise link.serial.SerialException(
+            "could not open port 'COM7': PermissionError(13, 'Отказано в доступе.')"
+        )
+
+    states = []
+    serial_link = link.SerialLink(lambda _event: None, states.append, forced_port="COM7")
+    monkeypatch.setattr(link, "list_ports", lambda: [])
+    monkeypatch.setattr(link.portlib, "candidate_order", lambda *_a, **_k: ["COM7"])
+    monkeypatch.setattr(link.serial, "Serial", refuse)
+    serial_link._running.set()
+
+    assert serial_link._detect() is False
+    assert states
+    assert "занят" in states[0].message
+
+
+def test_detect_reports_silent_board(monkeypatch):
+    class Silent:
+        closed = False
+
+        def reset_input_buffer(self):
+            pass
+
+        def write(self, data: bytes):
+            return len(data)
+
+        def flush(self):
+            pass
+
+        @property
+        def in_waiting(self):
+            return 0
+
+        def read(self, _size: int = 1):
+            return b""
+
+        def close(self):
+            self.closed = True
+
+    states = []
+    serial_link = link.SerialLink(lambda _event: None, states.append, forced_port="COM7")
+    monkeypatch.setattr(link, "list_ports", lambda: [])
+    monkeypatch.setattr(link.portlib, "candidate_order", lambda *_a, **_k: ["COM7"])
+    monkeypatch.setattr(link.serial, "Serial", lambda *_a, **_k: Silent())
+    monkeypatch.setattr(link, "baud_order", lambda _last: [921600])
+    monkeypatch.setattr(link, "prepare_port", lambda _ser: None)
+    monkeypatch.setattr(link, "probe_board", lambda _ser: False)
+    monkeypatch.setattr(link.time, "sleep", lambda _seconds: None)
+    serial_link._running.set()
+
+    assert serial_link._detect() is False
+    assert states
+    assert "не ответила" in states[0].message
+
+
 def test_list_ports_maps_pyserial(monkeypatch):
     fake = SimpleNamespace(
         device="COM7",

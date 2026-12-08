@@ -101,7 +101,11 @@
 - `ledhub/` — config, voice/nlu, voice/recognition, hardware/protocol, ports,
   link, domain/strips, domain/scenes, domain/animations, ui/theme, app.
 - `SerialLink`: probe, baud 921600, DTR/RTS reset при открытии и отпускание
-  при закрытии; проверено на COM7.
+  при закрытии; проверено на COM7. Проба ждёт `[STATUS]`/`[READY]` до 2 с
+  (шлюз с Wi-Fi грузится дольше), статусы различают «занят другим
+  приложением», «плата не ответила» и «недоступен».
+- `ledhub/__main__.py` держит `QLockFile`: второй экземпляр показывает
+  предупреждение и выходит, чтобы два процесса не сбрасывали плату на COM7.
 - **Настольное приложение:** `cd D:\RGB && python -m ledhub`. PySide6:
   3 вкладки, serial-мост, порт/baud, названия лент, ночной сценарий.
   Offscreen-smoke и реальный COM7 проходят.
@@ -118,8 +122,8 @@
   очистку MAC и имена по MAC (`config.ble_names`). Проверено на COM7:
   таблица 4 строки, скан нашёл `E4:98:BB:3D:AF:AA`, clear/set восстановили.
 - **PyInstaller:** `run_ledhub.py` + `LED_Hub.spec` (onedir, PySide6, Vosk
-  DLL), `build_exe.bat`; модель внешняя. Тесты — **155 зелёных**, включая
-  offscreen Qt и вкладку устройств.
+  DLL), `build_exe.bat`; модель внешняя. Тесты — **160 зелёных**, включая
+  offscreen Qt, вкладку устройств и блокировку второго экземпляра.
 - **Не перенесено:** индикатор трея; живой тест микрофона с реальной речью
   ещё не проводился (fake backend + offscreen покрыты). Старый Tk
   `led_hub.py` — legacy.
