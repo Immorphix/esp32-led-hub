@@ -93,36 +93,50 @@
 
 ## Python и Qt
 
-- `ledhub/` — config, voice/nlu, hardware/protocol, ports, link, domain/strips,
-  domain/scenes, ui/theme, app.
+- `ledhub/` — config, voice/nlu, voice/recognition, hardware/protocol, ports,
+  link, domain/strips, domain/scenes, domain/animations, ui/theme, app.
 - `SerialLink`: probe, baud 921600, DTR/RTS reset при открытии и отпускание
   при закрытии; проверено на COM7.
-- **Настольное приложение уже есть (MVP):** `cd D:\RGB && python -m ledhub`.
-  PySide6: 3 вкладки (Управление/Сценарии/Устройства), serial-мост, порт/baud,
-  названия лент, ночной сценарий. Offscreen-smoke и реальный COM7 проходят.
-- Протокол яркости: `rgb` — базовый цвет, `bri` — яркость; прошивка
-  масштабирует один раз. Тесты — **131 зелёный**.
-- **Не перенесено в Qt:** голос (Vosk), анимации fade/cycle/motion,
-  индикатор трея, PyInstaller-сборка. Старый Tk `led_hub.py` — legacy.
+- **Настольное приложение:** `cd D:\RGB && python -m ledhub`. PySide6:
+  3 вкладки, serial-мост, порт/baud, названия лент, ночной сценарий.
+  Offscreen-smoke и реальный COM7 проходят.
+- **Голос (Vosk):** `voice/recognition.py` — daemon-поток, PyAudio 16 кГц,
+  stable partial ≥1 с, dedupe final; `ui/qt/voice_service.py` — сигналы в GUI;
+  в «Управлении» кнопка микрофона, статус и последняя фраза. Модель ищется по
+  `LEDHUB_VOSK_MODEL`, рядом с exe, в корне репозитория или cwd.
+- **Анимации:** `domain/animations.py` (fade/cycle/motion, 10 fps),
+  `ui/qt/animation_controller.py` на QTimer; кнопки «Затухание/Перелив/Стоп»
+  и «Тест движения» в «Сценариях». Ручная команда/кнопка платы отменяет
+  анимацию; ночной режим не вмешивается, пока анимация активна.
+- **PyInstaller:** `run_ledhub.py` + `LED_Hub.spec` (onedir, PySide6, Vosk
+  DLL), `build_exe.bat`; модель внешняя. Тесты — **148 зелёных**, включая
+  offscreen Qt.
+- **Не перенесено:** индикатор трея; живой тест микрофона с реальной речью
+  ещё не проводился (fake backend + offscreen покрыты). Старый Tk
+  `led_hub.py` — legacy.
 
 ## Git / релиз
 
-- Рабочая ветка `fix/p2-proto` (P2 + `PROTO_VERSION 2`), база — `e8e9cf5`;
-  `refactor/architecture`, `main` и `origin/main` синхронизированы на `e8e9cf5`.
+- Ветка `feat/qt-voice-animations` — Qt-голос, анимации, PyInstaller;
+  база — `main` после v2.1.0. Рабочая ветка прошивки `fix/p2-proto` уже
+  влита; `refactor/architecture`, `main` и `origin/main` — на `122dd31`.
 - **v2.1.0** — тег `v2.1.0` (коммит `cbb008f`), GitHub Release опубликован
   2026-12-08 с ассетами `ledhub-2.1.0-{gateway,node}.zip` (SHA-256 в
   релиз-нотах). Те же архивы — в `dist/release`.
 - v2.0.0 — тег `eca49f7`, GitHub Release с gateway/node zip.
-- `README.md` переписан под 2.0: прошивка, provision, set_wifi, поиск IP,
-  веб-мастер. Не хватает раздела «Дубли узлов и BLE-арбитраж» и явного
-  ограничения про NVS-пароль.
+- `README.md` — под 2.1: прошивка, provision, set_wifi, поиск IP, веб-мастер,
+  дубли/BLE-арбитраж, NVS-пароль, Qt-голос/анимации и сборка `.exe`.
 
 ## Следующие шаги (порядок)
 
-1. Qt: голос (Vosk worker), fade/cycle/motion, PyInstaller.
+1. Живой тест микрофона: `python -m ledhub`, кнопка «Включить микрофон»,
+   фразы «включи свет», «затухни через 5 секунд», «перелив». Проверить
+   модель/микрофон и отсутствие ложных срабатываний. После этого влить
+   `feat/qt-voice-animations` в `main` (при желании — 2.2.0).
 2. P3: результат `disconnect` в `stopSta`; пробелы в SSID/пароле;
    остальные статусы `begin`. WebSocket, OTA, шифрование, статический
-   fallback, per-node MAC/`mac clear`, UI для одного узла/standby.
+   fallback, per-node MAC/`mac clear`, UI для одного узла/standby,
+   индикатор трея, удаление legacy Tk.
 3. (Опционально) проверить смену канала роутера: 11 → 6 → узлы должны
    пересканировать и вернуться; вернуть Auto. Живой `wifi off` — только
    когда пароль Wi-Fi под рукой (команда стирает сохранённую сеть).

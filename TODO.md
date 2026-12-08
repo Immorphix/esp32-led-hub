@@ -40,10 +40,12 @@
 ## Qt-приложение
 
 - [x] MVP: окно, 3 вкладки, тема, serial-мост
-- [ ] Голос (Vosk worker, кнопка микрофона, статусы)
-- [ ] Анимации fade/cycle/motion в Qt (QTimer)
+- [x] Голос: Vosk-worker, кнопка микрофона, статусы, stable partial, cooldown
+- [x] Анимации fade/cycle/motion в Qt (QTimer) + «Тест движения»
+- [x] PyInstaller spec под `ledhub` + PySide6 (`run_ledhub.py`, onedir)
+- [ ] Живой тест микрофона с реальной речью (fake backend и offscreen — зелёные)
 - [ ] Скрытие/пометка standby-узла (`BLE 0/2`)
-- [ ] PyInstaller spec под `ledhub` + PySide6
+- [ ] Индикатор трея
 - [ ] Убрать legacy Tk `led_hub.py` после паритета
 
 ## Веб и прошивка
@@ -71,9 +73,9 @@
 
 ## Тесты и инфра
 
-- [x] `pytest`: 131 passed
+- [x] `pytest`: 148 passed (включая offscreen Qt и fake Vosk backend)
 - [x] `tools/provision.py` (CH343 reset, nodeid, nodes)
 - [x] `tools/set_wifi.py` (скрытый ввод пароля)
-- [x] README, HANDOFF, RELEASE_NOTES v2.0.0
+- [x] README, HANDOFF, RELEASE_NOTES v2.0.0 / v2.1.0
 - [ ] `free-llm service install` (автозапуск роутера, по желанию)
 - [ ] Полный перенос калькуляторов oh-my-embedded на V2 (опционально)

@@ -55,8 +55,25 @@
 3. Приложение само найдёт порт и скорость (921600). Порт/baud можно задать
    во вкладке «Устройства»; они сохраняются в `led_hub_config.json`.
 
-Вкладки: **Управление**, **Сценарии**, **Устройства**. Голос и анимации
-fade/cycle/motion в Qt пока не перенесены.
+Вкладки: **Управление**, **Сценарии**, **Устройства**. В «Управлении» —
+кнопка микрофона и анимации «Затухание»/«Перелив»/«Стоп»; во «Сценариях» —
+«Тест движения». Голос работает непрерывно: команда срабатывает по финальной
+фразе или по стабильному частичному результату (≥1 с). Модель Vosk
+`vosk-model-small-ru-0.22` ищется рядом с приложением, в корне репозитория или
+по `LEDHUB_VOSK_MODEL`; без модели микрофон покажет ошибку, остальное
+приложение работает.
+
+## Сборка .exe (PyInstaller)
+
+```powershell
+.\build_exe.bat
+```
+
+Результат — `dist\LED_Hub\LED_Hub.exe` (onedir). Скрипт ставит
+`requirements.txt`, собирает по `LED_Hub.spec` и, если рядом лежит
+`vosk-model-small-ru-0.22`, копирует модель в `dist\LED_Hub`. PySide6 и
+runtime-библиотеки Vosk попадают в `_internal`, сама модель (~87 МБ) в
+поставку не входит.
 
 ## Быстрый старт: прошивка
 
@@ -201,12 +218,15 @@ ledhub/                 Python-ядро и Qt-оболочка
   config.py             AppConfig, сцены, конфиг
   hardware/             protocol, ports, SerialLink
   voice/nlu.py          разбор фраз
-  domain/               StripState, сцены
-  ui/qt/                PySide6-окно и вкладки
+  domain/               StripState, сцены, кадры анимаций
+  voice/                NLU и Vosk-worker (recognition.py)
+  ui/qt/                PySide6-окно, вкладки, голос и QTimer-анимации
 firmware/src/           прошивка gateway/node (PlatformIO)
   proto/ net/ led/ web/
 tools/                  provision.py, set_wifi.py
-tests/                  131 тест (pytest)
+tests/                  148 тестов (pytest), включая offscreen Qt
+run_ledhub.py           точка входа для PyInstaller
+LED_Hub.spec            onedir-сборка Qt + Vosk
 led_hub.py              старый Tk-клиент (legacy)
 RELEASE_NOTES_v2.1.0.md
 ```
@@ -217,6 +237,7 @@ RELEASE_NOTES_v2.1.0.md
 - ESP-NOW без шифрования; OTA и статический MAC fallback не реализованы.
 - Пароль Wi-Fi хранится в NVS шлюза **открытым текстом**; NVS-шифрование
   не включено.
-- Голос и анимации в Qt не перенесены (работают в legacy Tk-`led_hub.py`).
+- Для голоса нужна внешняя модель Vosk (~87 МБ); в exe она не входит.
+- Legacy Tk-`led_hub.py` оставлен для сравнения, но не развивается.
 - LEDnetWF-ленты на стенде могут быть не подключены физически: состояние
   в интерфейсе при этом всё равно обновляется.
