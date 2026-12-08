@@ -116,6 +116,20 @@ def _clean_ble_names(value: Any) -> dict[str, str]:
     return result
 
 
+def _clean_mac(value: Any) -> str:
+    """Один MAC в нижнем регистре или пустая строка."""
+    if not isinstance(value, str):
+        return ""
+    key = value.strip().lower()
+    if (
+        len(key) != 17
+        or any(key[i] != ":" for i in range(2, 17, 3))
+        or not all(c in "0123456789abcdef" for i, c in enumerate(key) if i % 3 != 2)
+    ):
+        return ""
+    return key
+
+
 def _motion_from(raw: Any, default: MotionScene) -> MotionScene:
     if not isinstance(raw, Mapping):
         return default
@@ -162,6 +176,7 @@ class AppConfig:
     strip_names: list[str] = field(default_factory=lambda: list(DEFAULT_STRIP_NAMES))
     ble_names: dict[str, str] = field(default_factory=dict)
     target: int = DEFAULT_TARGET
+    target_mac: str = ""
     port: str | None = DEFAULT_PORT
     baud: int | None = DEFAULT_BAUD
     scenarios: Scenarios = field(default_factory=Scenarios)
@@ -175,6 +190,7 @@ class AppConfig:
             "strip_names": list(self.strip_names),
             "ble_names": dict(self.ble_names),
             "target": self.target,
+            "target_mac": self.target_mac,
             "port": self.port,
             "baud": self.baud,
             "scenarios": {
@@ -230,6 +246,7 @@ class AppConfig:
             strip_names=_clean_names(data.get("strip_names"), defaults.strip_names),
             ble_names=_clean_ble_names(data.get("ble_names")),
             target=_as_int(data.get("target"), defaults.target),
+            target_mac=_clean_mac(data.get("target_mac")),
             port=port,
             baud=baud,
             scenarios=_scenarios_from(data.get("scenarios"), defaults.scenarios),

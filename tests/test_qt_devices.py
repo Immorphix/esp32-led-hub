@@ -79,14 +79,18 @@ def sample_status() -> dict:
 
 
 def test_table_from_status(tab):
-    widget, _app, _link, _changes, _logs = tab
+    widget, app, _link, _changes, _logs = tab
     widget.update_status(sample_status())
     assert widget.device_table.rowCount() == 4
-    assert widget.device_table.item(0, 5).text() == "e4:98:bb:79:65:17"
-    assert widget.device_table.item(0, 6).text() == "Спальня"
-    assert widget.device_table.item(1, 5).text() == "—"
-    assert widget.device_table.item(1, 2).text() == "ONLINE"
+    assert [(slot.node, slot.strip) for slot in app.slots] == [(1, 1), (1, 2), (2, 1), (2, 2)]
+    assert widget.device_table.item(0, 0).text() == "Спальня"
+    assert widget.device_table.item(0, 1).text() == "e4:98:bb:79:65:17"
+    assert widget.device_table.item(0, 2).text() == "ONLINE"
+    assert widget.device_table.item(1, 0).text() == "свободный слот"
+    assert widget.device_table.item(1, 1).text() == "—"
+    assert widget.device_table.item(1, 2).text() == "OFFLINE"
     assert widget.device_table.item(2, 2).text() == "OFFLINE"
+    assert widget.device_table.item(0, 4).text() == "#1"
 
 
 def test_scan_dedup_and_commands(tab):
@@ -117,7 +121,17 @@ def test_save_device_name(tab):
     widget._save_device_name()
     assert app.config.ble_names["e4:98:bb:79:65:17"] == "Новое имя"
     assert changes
-    assert widget.device_table.item(0, 6).text() == "Новое имя"
+    assert widget.device_table.item(0, 0).text() == "Новое имя"
+
+
+def test_manage_selected_sets_target(tab):
+    widget, app, _link, changes, _logs = tab
+    widget.update_status(sample_status())
+    widget.device_table.selectRow(0)
+    widget._manage_selected()
+    assert app.config.target == 1
+    assert app.config.target_mac == "e4:98:bb:79:65:17"
+    assert changes
 
 
 def test_refresh_devices_sends_json(tab):
@@ -132,4 +146,11 @@ def test_main_window_parses_status_json(qapp, tmp_path):
     window = MainWindow(config_path=tmp_path / "cfg.json", start_link=False)
     window._handle_status_json(json.dumps(sample_status()))
     assert window.devices.device_table.rowCount() == 4
+    assert [(slot.node, slot.strip) for slot in window.app.slots] == [
+        (1, 1),
+        (1, 2),
+        (2, 1),
+        (2, 2),
+    ]
+    assert window.control.target_combo.count() == 5
     window.close()

@@ -6,15 +6,14 @@ from dataclasses import replace
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
-    QButtonGroup,
     QCheckBox,
+    QComboBox,
     QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
-    QRadioButton,
     QSlider,
     QTextEdit,
     QVBoxLayout,
@@ -68,12 +67,10 @@ class ControlTab(QWidget):
         layout.addLayout(top)
 
         status_row = QHBoxLayout()
-        self.s1_label = QLabel("Лента #1: OFFLINE")
-        self.s2_label = QLabel("Лента #2: OFFLINE")
-        for label in (self.s1_label, self.s2_label):
-            label.setStyleSheet(f"color: {theme.ERROR};")
-            status_row.addWidget(label)
-        status_row.addStretch(1)
+        self.slots_label = QLabel("Ленты: нет данных")
+        self.slots_label.setStyleSheet(f"color: {theme.MUTED};")
+        self.slots_label.setWordWrap(True)
+        status_row.addWidget(self.slots_label, 1)
         layout.addLayout(status_row)
 
         layout.addWidget(self._build_target())
@@ -97,16 +94,10 @@ class ControlTab(QWidget):
     def _build_target(self) -> QGroupBox:
         box = QGroupBox("Цель")
         row = QHBoxLayout(box)
-        names = list(self.app.config.strip_names)
-        self.radio_all = QRadioButton("Обе ленты")
-        self.radio_1 = QRadioButton(f"Лента 1 ({names[0]})")
-        self.radio_2 = QRadioButton(f"Лента 2 ({names[1]})")
-        self._target_group = QButtonGroup(self)
-        for index, radio in enumerate((self.radio_all, self.radio_1, self.radio_2)):
-            self._target_group.addButton(radio, index)
-            radio.toggled.connect(self._on_target_changed)
-            row.addWidget(radio)
-        row.addStretch(1)
+        self.target_combo = QComboBox()
+        self.target_combo.addItem("Все ленты", 0)
+        self.target_combo.currentIndexChanged.connect(self._on_target_changed)
+        row.addWidget(self.target_combo, 1)
         return box
 
     def _build_brightness(self) -> QGroupBox:
@@ -189,10 +180,11 @@ class ControlTab(QWidget):
     # ---------- действия ----------
 
     def _target(self) -> int:
-        for index, radio in enumerate((self.radio_all, self.radio_1, self.radio_2)):
-            if radio.isChecked():
-                return index
-        return 0
+        data = self.target_combo.currentData()
+        try:
+            return int(data)
+        except (TypeError, ValueError):
+            return 0
 
     def _rgb(self) -> tuple[int, int, int]:
         return (self.r_slider.value(), self.g_slider.value(), self.b_slider.value())
@@ -250,11 +242,15 @@ class ControlTab(QWidget):
         self.app.set_color(self._target(), rgb)
         self.on_change()
 
-    def _on_target_changed(self, checked: bool) -> None:
-        if not checked or self._updating:
+    def _on_target_changed(self, _index: int) -> None:
+        if self._updating:
             return
         self.manual_command.emit()
-        self.app.config = replace(self.app.config, target=self._target())
+        target = self._target()
+        mac = ""
+        if 0 < target <= len(self.app.slots):
+            mac = self.app.slots[target - 1].mac
+        self.app.config = replace(self.app.config, target=target, target_mac=mac)
         self.sync_from_app()
         self.on_change()
 
@@ -271,10 +267,9 @@ class ControlTab(QWidget):
         self._updating = True
         try:
             target = self.app.config.target
-            radio = {0: self.radio_all, 1: self.radio_1, 2: self.radio_2}.get(target, self.radio_all)
-            radio.setChecked(True)
-            index = target if target in (1, 2) else 1
-            state = self.app.strips[index - 1]
+            position = self.target_combo.findData(target)
+            self.target_combo.setCurrentIndex(position if position >= 0 else 0)
+            state = self.app.slot_state(target)
             self.power.setChecked(state.power)
             self.bright.setValue(state.bright)
             self.bright_label.setText(f"{state.bright}%")
@@ -287,17 +282,49 @@ class ControlTab(QWidget):
         finally:
             self._updating = False
 
-    def refresh_names(self) -> None:
-        names = list(self.app.config.strip_names)
-        self.radio_1.setText(f"Лента 1 ({names[0]})")
-        self.radio_2.setText(f"Лента 2 ({names[1]})")
+    def refresh_slots(self) -> None:
+        """Пересобирает список реальных лент из app.slots (status json)."""
+        self._updating = True
+        try:
+            target = self.app.config.target
+            self.target_combo.clear()
+            self.target_combo.addItem("Все ленты", 0)
+            for index, slot in enumerate(self.app.slots, start=1):
+                self.target_combo.addItem(self._slot_title(index, slot), index)
+            position = self.target_combo.findData(target)
+            self.target_combo.setCurrentIndex(position if position >= 0 else 0)
+        finally:
+            self._updating = False
+        self._update_slots_label()
+        self.sync_from_app()
 
-    def set_strip_status(self, strip1: bool, strip2: bool) -> None:
-        for index, (label, online) in enumerate(
-            ((self.s1_label, strip1), (self.s2_label, strip2)), start=1
-        ):
-            label.setText(f"Лента #{index}: {'ONLINE' if online else 'OFFLINE'}")
-            label.setStyleSheet(f"color: {theme.OK if online else theme.ERROR};")
+    def refresh_names(self) -> None:
+        self.refresh_slots()
+
+    def _slot_name(self, index: int, slot) -> str:
+        name = self.app.config.ble_names.get(slot.mac, "") if slot.mac else ""
+        if not name:
+            names = list(self.app.config.strip_names)
+            name = names[index - 1] if index <= len(names) else ""
+        return name
+
+    def _slot_title(self, index: int, slot) -> str:
+        name = self._slot_name(index, slot)
+        label = name or slot.mac or "без MAC"
+        mark = "ONLINE" if slot.online else "OFFLINE"
+        return f"{index}. {label} — {mark} (узел {slot.node}, слот {slot.strip})"
+
+    def _update_slots_label(self) -> None:
+        if not self.app.slots:
+            self.slots_label.setText("Ленты: нет данных — нажмите «Обновить статус»")
+            self.slots_label.setStyleSheet(f"color: {theme.MUTED};")
+            return
+        lines = [
+            self._slot_title(index, slot)
+            for index, slot in enumerate(self.app.slots, start=1)
+        ]
+        self.slots_label.setText("\n".join(lines))
+        self.slots_label.setStyleSheet("")
 
     def set_link_state(self, state: LinkState) -> None:
         if state.connected:
