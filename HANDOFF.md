@@ -125,32 +125,28 @@
 - **PyInstaller:** `run_ledhub.py` + `LED_Hub.spec` (onedir, PySide6, Vosk
   DLL), `build_exe.bat`; модель внешняя. Тесты — **167 зелёных**, включая
   offscreen Qt, вкладку устройств и блокировку второго экземпляра.
-- **Не перенесено:** индикатор трея; живой тест микрофона с реальной речью
-  ещё не проводился (fake backend + offscreen покрыты). Старый Tk
-  `led_hub.py` — legacy.
+- **Не перенесено:** индикатор трея. Старый Tk `led_hub.py` — legacy.
+  Голос проверен вживую («включи свет», «затухни через 5 секунд», «перелив»).
 
 ## Git / релиз
 
-- Ветка `feat/qt-voice-animations` — Qt-голос, анимации, PyInstaller,
-  вкладка устройств, прошивка 2.2.0/`PROTO_VERSION 3`; база — `main` после
-  v2.1.0. Ветка прошивки `fix/p2-proto` уже влита; `main`/`origin/main` —
-  на `122dd31`. Все три платы прошиты 2.2.0 (gateway + оба узла).
+- **main** — Qt-голос, анимации, PyInstaller, вкладка устройств, прошивка
+  2.2.0/`PROTO_VERSION 3`; влито из `feat/qt-voice-animations` (fast-forward).
+  Ветка прошивки `fix/p2-proto` уже влита. Все три платы прошиты 2.2.0
+  (gateway + оба узла).
+- **v2.2.0** — тег на `main`, GitHub Release с ассетами
+  `ledhub-2.2.0-{gateway,node}.zip` (SHA-256 в релиз-нотах).
 - **v2.1.0** — тег `v2.1.0` (коммит `cbb008f`), GitHub Release опубликован
   2026-12-08 с ассетами `ledhub-2.1.0-{gateway,node}.zip` (SHA-256 в
   релиз-нотах). Те же архивы — в `dist/release`.
 - v2.0.0 — тег `eca49f7`, GitHub Release с gateway/node zip.
-- `README.md` — под 2.2 (dev): прошивка, provision, set_wifi, поиск IP,
+- `README.md` — под 2.2.0: прошивка, provision, set_wifi, поиск IP,
   веб-мастер, дубли/BLE-арбитраж, NVS-пароль, Qt-голос/анимации/устройства
-  и сборка `.exe`. Релиз 2.2.0 ещё не выпущен.
+  и сборка `.exe`.
 
 ## Следующие шаги (порядок)
 
-1. Живой тест микрофона: `python -m ledhub`, кнопка «Включить микрофон»,
-   фразы «включи свет», «затухни через 5 секунд», «перелив». Проверить
-   модель/микрофон и отсутствие ложных срабатываний. Затем влить
-   `feat/qt-voice-animations` в `main` и выпустить **2.2.0**
-   (прошивка 2.2.0/PROTO 3 + Qt-голос/анимации/устройства).
-2. P3: результат `disconnect` в `stopSta`; пробелы в SSID/пароле;
+1. P3: результат `disconnect` в `stopSta`; пробелы в SSID/пароле;
    остальные статусы `begin`. WebSocket, OTA, шифрование, статический
    fallback, per-node MAC/`mac clear`, UI для одного узла/standby,
    индикатор трея, удаление legacy Tk.
