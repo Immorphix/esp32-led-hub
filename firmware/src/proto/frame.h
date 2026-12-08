@@ -65,6 +65,8 @@ struct StatusPayload {
 // 12 байт только ленты; полный payload — 16 байт.
 constexpr size_t STATUS_STRIPS_SIZE = sizeof(WireStrip) * STRIP_COUNT;
 constexpr size_t STATUS_PAYLOAD_SIZE = sizeof(StatusPayload);
+static_assert(sizeof(WireStrip) == 6, "WireStrip layout changed: bump PROTO_VERSION");
+static_assert(sizeof(StatusPayload) == 16, "StatusPayload layout changed: bump PROTO_VERSION");
 
 uint16_t crc16_ccitt(const uint8_t* data, size_t len);
 

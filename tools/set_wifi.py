@@ -13,11 +13,36 @@ from __future__ import annotations
 import argparse
 import getpass
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from provision import open_board, read_for, send_command  # noqa: E402
+from provision import open_board, send_command  # noqa: E402
+
+CONNECT_TIMEOUT = 20.0
+
+
+def wait_connected(ser, timeout: float, seed: str = "") -> tuple[bool, str]:
+    """Читает лог до connected/фатального статуса или таймаута."""
+    deadline = time.monotonic() + timeout
+    text = seed
+
+    def verdict(buf: str) -> bool | None:
+        if "[WIFI] connected" in buf:
+            return True
+        if "[WIFI] status=1" in buf or "[WIFI] status=4" in buf:
+            return False
+        return None
+
+    state = verdict(text)
+    while state is None and time.monotonic() < deadline:
+        chunk = ser.read(ser.in_waiting or 1)
+        if not chunk:
+            continue
+        text += chunk.decode("utf-8", "replace")
+        state = verdict(text)
+    return bool(state), text
 
 
 def main() -> int:
@@ -35,7 +60,7 @@ def main() -> int:
             print(send_command(ser, "wifi", ("[WIFI]",), timeout=1.5).strip())
             return 0
         if args.off:
-            print(send_command(ser, "wifi off", ("[WIFI]",), timeout=2.0).strip())
+            print(send_command(ser, "wifi off", ("[WIFI] off", "[ERR]"), timeout=2.0).strip())
             return 0
 
         ssid = args.ssid or input("SSID 2.4 ГГц: ").strip()
@@ -44,17 +69,24 @@ def main() -> int:
             print("SSID и пароль обязательны")
             return 1
 
-        answer = send_command(ser, f"wifi ssid {ssid}", ("[WIFI]",), timeout=2.0)
+        answer = send_command(ser, f"wifi ssid {ssid}", ("[WIFI] ssid saved", "[ERR]"), timeout=2.0)
         print(answer.strip())
-        answer = send_command(ser, f"wifi pass {password}", ("[WIFI]",), timeout=2.0)
+        if "[WIFI] ssid saved" not in answer:
+            print("SSID не сохранён")
+            return 1
+
+        answer = send_command(ser, f"wifi pass {password}", ("[WIFI] pass saved", "[ERR]"), timeout=2.0)
         print(answer.strip())
+        if "[WIFI] pass saved" not in answer:
+            print("Пароль не сохранён")
+            return 1
 
         print("Ожидаю подключения (до 20 с)…")
-        text = read_for(ser, 20.0)
+        connected, text = wait_connected(ser, CONNECT_TIMEOUT, seed=answer)
         for line in text.splitlines():
             if "[WIFI]" in line or "[AP]" in line:
                 print(line)
-        if "connected" not in text:
+        if not connected:
             print("Подключение не подтверждено. Проверь SSID, пароль и что сеть 2,4 ГГц.")
             return 1
         return 0
