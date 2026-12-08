@@ -11,7 +11,8 @@
 - **Приложение** — `python -m ledhub` (PySide6) или готовый
   `dist\LED_Hub\LED_Hub.exe`; работает по USB без сети.
 
-Что нового в 2.2.0 — в [RELEASE_NOTES_v2.2.0.md](RELEASE_NOTES_v2.2.0.md).
+Что нового в 2.2.0 — в
+[GitHub Releases](https://github.com/Immorphix/esp32-led-hub/releases/tag/v2.2.0).
 
 ## Что умеет
 
@@ -248,7 +249,6 @@ tests/                  167 тестов (pytest), включая offscreen Qt �
 run_ledhub.py           точка входа для PyInstaller
 LED_Hub.spec            onedir-сборка Qt + Vosk
 led_hub.py              старый Tk-клиент (legacy)
-RELEASE_NOTES_v2.2.0.md
 ```
 
 ## Ограничения 2.2.0
