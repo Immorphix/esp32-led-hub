@@ -1,17 +1,22 @@
-"""Вкладка «Устройства»: порт, скорость, названия лент, сервисные команды."""
+"""Вкладка «Устройства»: порт, узлы/ленты, BLE-скан, имена, сервис."""
 
 from __future__ import annotations
 
 from dataclasses import replace
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -19,6 +24,7 @@ from PySide6.QtWidgets import (
 from ...hardware.link import list_ports
 
 BAUDS = (2000000, 1500000, 921600, 460800, 230400, 115200, 57600)
+ZERO_MAC = "00:00:00:00:00:00"
 
 
 class DevicesTab(QWidget):
@@ -30,33 +36,24 @@ class DevicesTab(QWidget):
         self.link = link
         self.on_change = on_change
         self.log = log
+        self._found: dict[str, tuple[int, str]] = {}
         self._build()
         self.refresh_ports()
 
+    # ---------- построение ----------
+
     def _build(self) -> None:
         layout = QVBoxLayout(self)
-
         layout.addWidget(self._build_port())
+        layout.addWidget(self._build_devices())
+        layout.addWidget(self._build_scan())
         layout.addWidget(self._build_names())
-
-        service = QGroupBox("Сервисные команды")
-        grid = QHBoxLayout(service)
-        for title, command in (
-            ("Сканировать BLE", "scan"),
-            ("Показать MAC", "mac show"),
-            ("Узлы шлюза", "nodes"),
-            ("Статус JSON", "status json"),
-            ("Инфо", "info"),
-        ):
-            button = QPushButton(title)
-            button.clicked.connect(lambda _checked=False, cmd=command: self._send(cmd))
-            grid.addWidget(button)
-        grid.addStretch(1)
-        layout.addWidget(service)
+        layout.addWidget(self._build_service())
 
         hint = QLabel(
-            "Числовой префикс адресует узел и обе его ленты. "
-            "Конкретная лента — команда node <id> <strip> …"
+            "MAC ленты: node <id> mac <1|2> <mac>; очистка — "
+            "node <id> mac clear <1|2>. «scan» запускает BLE-поиск на узлах; "
+            "уже подключённые ленты не рекламируются и могут не находиться."
         )
         hint.setObjectName("muted")
         hint.setWordWrap(True)
@@ -84,6 +81,80 @@ class DevicesTab(QWidget):
         grid.addWidget(self.connect_button)
         return box
 
+    def _build_devices(self) -> QGroupBox:
+        box = QGroupBox("Узлы и ленты")
+        layout = QVBoxLayout(box)
+
+        row = QHBoxLayout()
+        refresh = QPushButton("Обновить устройства")
+        refresh.clicked.connect(self.refresh_devices)
+        row.addWidget(refresh)
+        self.devices_status = QLabel("Нет данных")
+        self.devices_status.setObjectName("muted")
+        row.addWidget(self.devices_status, 1)
+        layout.addLayout(row)
+
+        self.device_table = QTableWidget(0, 7)
+        self.device_table.setHorizontalHeaderLabels(
+            ["Узел", "Лента", "ONLINE", "BLE", "MAC узла", "MAC ленты", "Имя"]
+        )
+        self.device_table.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectRows
+        )
+        self.device_table.setSelectionMode(
+            QAbstractItemView.SelectionMode.SingleSelection
+        )
+        self.device_table.setEditTriggers(
+            QAbstractItemView.EditTrigger.NoEditTriggers
+        )
+        self.device_table.verticalHeader().setVisible(False)
+        self.device_table.horizontalHeader().setStretchLastSection(True)
+        self.device_table.setMinimumHeight(150)
+        self.device_table.itemSelectionChanged.connect(self._on_device_selected)
+        layout.addWidget(self.device_table)
+        return box
+
+    def _build_scan(self) -> QGroupBox:
+        box = QGroupBox("Поиск BLE-лент")
+        layout = QVBoxLayout(box)
+
+        row = QHBoxLayout()
+        scan = QPushButton("Сканировать BLE")
+        scan.clicked.connect(self.scan_ble)
+        row.addWidget(scan)
+        self.scan_status = QLabel("Нажмите «Сканировать BLE»")
+        self.scan_status.setObjectName("muted")
+        row.addWidget(self.scan_status, 1)
+        layout.addLayout(row)
+
+        self.scan_list = QListWidget()
+        self.scan_list.setMaximumHeight(130)
+        self.scan_list.itemSelectionChanged.connect(self._update_assign_state)
+        layout.addWidget(self.scan_list)
+
+        row2 = QHBoxLayout()
+        self.assign_button = QPushButton("Привязать MAC к выбранной ленте")
+        self.assign_button.clicked.connect(self._assign_mac)
+        row2.addWidget(self.assign_button)
+        self.clear_button = QPushButton("Очистить MAC")
+        self.clear_button.clicked.connect(self._clear_mac)
+        row2.addWidget(self.clear_button)
+        row2.addStretch(1)
+        layout.addLayout(row2)
+
+        row3 = QHBoxLayout()
+        row3.addWidget(QLabel("Имя ленты:"))
+        self.device_name = QLineEdit()
+        self.device_name.setMaxLength(32)
+        row3.addWidget(self.device_name, 1)
+        self.save_name_button = QPushButton("Сохранить имя")
+        self.save_name_button.clicked.connect(self._save_device_name)
+        row3.addWidget(self.save_name_button)
+        layout.addLayout(row3)
+
+        self._update_assign_state()
+        return box
+
     def _build_names(self) -> QGroupBox:
         box = QGroupBox("Названия лент")
         grid = QHBoxLayout(box)
@@ -99,7 +170,22 @@ class DevicesTab(QWidget):
         grid.addWidget(save)
         return box
 
-    # ---------- действия ----------
+    def _build_service(self) -> QGroupBox:
+        box = QGroupBox("Сервисные команды")
+        row = QHBoxLayout(box)
+        for title, command in (
+            ("MAC на шлюзе", "mac show"),
+            ("Узлы шлюза", "nodes"),
+            ("Статус JSON", "status json"),
+            ("Инфо", "info"),
+        ):
+            button = QPushButton(title)
+            button.clicked.connect(lambda _checked=False, cmd=command: self._send(cmd))
+            row.addWidget(button)
+        row.addStretch(1)
+        return box
+
+    # ---------- порт ----------
 
     def refresh_ports(self) -> None:
         current = (
@@ -136,6 +222,185 @@ class DevicesTab(QWidget):
         self.on_change()
         self.log(f"Подключение: {port} @ {baud}")
         self.link.reconnect()
+
+    # ---------- устройства и BLE ----------
+
+    def refresh_devices(self) -> None:
+        if self.link.send("status json"):
+            self.devices_status.setText("Запрос статуса…")
+        else:
+            self.devices_status.setText("Нет связи")
+
+    def scan_ble(self) -> None:
+        self._found.clear()
+        self.scan_list.clear()
+        self.scan_status.setText("Сканирую BLE (3 с)…")
+        if not self.link.send("scan"):
+            self.scan_status.setText("Нет связи")
+
+    def add_found(self, mac: str, rssi: int = 0, name: str = "") -> None:
+        mac = mac.strip().lower()
+        if not mac:
+            return
+        self._found[mac] = (int(rssi), name)
+        text = self._found_text(mac)
+        for row in range(self.scan_list.count()):
+            item = self.scan_list.item(row)
+            if item.data(Qt.ItemDataRole.UserRole) == mac:
+                item.setText(text)
+                return
+        item = QListWidgetItem(text)
+        item.setData(Qt.ItemDataRole.UserRole, mac)
+        self.scan_list.addItem(item)
+        self.scan_status.setText(f"Найдено лент: {len(self._found)}")
+
+    def _found_text(self, mac: str) -> str:
+        rssi, name = self._found[mac]
+        parts = [mac, f"{rssi} dBm"]
+        if name:
+            parts.append(name)
+        return "  ".join(parts)
+
+    def update_status(self, data: dict) -> None:
+        nodes = data.get("nodes")
+        if not isinstance(nodes, list):
+            return
+
+        self.device_table.setRowCount(0)
+        self.device_name.clear()
+        for node in nodes:
+            if not isinstance(node, dict):
+                continue
+            try:
+                node_id = int(node.get("id", 0))
+            except (TypeError, ValueError):
+                continue
+            node_mac = str(node.get("mac", ""))
+            online = bool(node.get("online"))
+            strips = node.get("strips")
+            if not isinstance(strips, list):
+                continue
+            for strip in strips:
+                if not isinstance(strip, dict):
+                    continue
+                try:
+                    strip_id = int(strip.get("id", 0))
+                except (TypeError, ValueError):
+                    continue
+                mac = str(strip.get("bleMac") or "").strip().lower()
+                if mac == ZERO_MAC:
+                    mac = ""
+                name = self.app.config.ble_names.get(mac, "") if mac else ""
+                row = self.device_table.rowCount()
+                self.device_table.insertRow(row)
+                values = [
+                    str(node_id),
+                    f"#{strip_id}",
+                    "ONLINE" if online else "OFFLINE",
+                    "BLE" if strip.get("ble") else "—",
+                    node_mac,
+                    mac or "—",
+                    name,
+                ]
+                for column, value in enumerate(values):
+                    item = QTableWidgetItem(value)
+                    if column == 0:
+                        item.setData(
+                            Qt.ItemDataRole.UserRole, (node_id, strip_id, mac)
+                        )
+                    self.device_table.setItem(row, column, item)
+
+        online_nodes = sum(
+            1 for node in nodes if isinstance(node, dict) and node.get("online")
+        )
+        self.devices_status.setText(f"Узлов: {len(nodes)}, online: {online_nodes}")
+        self._update_assign_state()
+
+    def _selected_device(self) -> tuple[int, int, str] | None:
+        row = self.device_table.currentRow()
+        if row < 0:
+            return None
+        item = self.device_table.item(row, 0)
+        if item is None:
+            return None
+        data = item.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(data, tuple) or len(data) != 3:
+            return None
+        return data
+
+    def _on_device_selected(self) -> None:
+        device = self._selected_device()
+        if device is None:
+            self.device_name.clear()
+        else:
+            mac = device[2]
+            self.device_name.setText(
+                self.app.config.ble_names.get(mac, "") if mac else ""
+            )
+        self._update_assign_state()
+
+    def _update_assign_state(self) -> None:
+        device = self._selected_device()
+        has_found = self.scan_list.currentItem() is not None
+        self.assign_button.setEnabled(device is not None and has_found)
+        self.clear_button.setEnabled(device is not None and bool(device[2]))
+        self.save_name_button.setEnabled(device is not None and bool(device[2]))
+
+    def _assign_mac(self) -> None:
+        device = self._selected_device()
+        item = self.scan_list.currentItem()
+        if device is None or item is None:
+            return
+        node_id, strip_id, _old = device
+        mac = item.data(Qt.ItemDataRole.UserRole)
+        command = f"node {node_id} mac {strip_id} {mac}"
+        if self.link.send(command):
+            self.log(f"MAC: узел {node_id}, лента {strip_id} -> {mac}")
+            self.scan_status.setText("MAC отправлен; обновите таблицу")
+            QTimer.singleShot(2500, self.refresh_devices)
+        else:
+            self.log(f"Нет связи: {command}")
+
+    def _clear_mac(self) -> None:
+        device = self._selected_device()
+        if device is None:
+            return
+        node_id, strip_id, _old = device
+        command = f"node {node_id} mac clear {strip_id}"
+        if self.link.send(command):
+            self.log(f"MAC очищен: узел {node_id}, лента {strip_id}")
+            self.scan_status.setText("Очистка отправлена; обновите таблицу")
+            QTimer.singleShot(2500, self.refresh_devices)
+        else:
+            self.log(f"Нет связи: {command}")
+
+    def _save_device_name(self) -> None:
+        device = self._selected_device()
+        if device is None:
+            return
+        _node_id, _strip_id, mac = device
+        if not mac:
+            self.log("Сначала назначьте MAC ленты")
+            return
+        name = " ".join(self.device_name.text().split())[:32]
+        names = dict(self.app.config.ble_names)
+        if name:
+            names[mac] = name
+        else:
+            names.pop(mac, None)
+        self.app.config = replace(self.app.config, ble_names=names)
+        self.on_change()
+
+        for row in range(self.device_table.rowCount()):
+            item = self.device_table.item(row, 0)
+            data = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+            if isinstance(data, tuple) and len(data) == 3 and data[2] == mac:
+                name_item = self.device_table.item(row, 6)
+                if name_item is not None:
+                    name_item.setText(name)
+        self.log(f"Имя для {mac}: {name or 'удалено'}")
+
+    # ---------- имена и сервис ----------
 
     def _save_names(self) -> None:
         names = [" ".join(edit.text().split()) for edit in self.name_edits]

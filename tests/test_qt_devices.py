@@ -1,0 +1,135 @@
+"""Offscreen-тесты вкладки «Устройства»: таблица, скан, MAC, имена."""
+
+from __future__ import annotations
+
+import json
+import os
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+from PySide6.QtWidgets import QApplication
+
+from ledhub.app import LedHubApp
+from ledhub.config import AppConfig
+from ledhub.ui.qt import devices_tab as devices_module
+from ledhub.ui.qt.devices_tab import DevicesTab
+
+
+class FakeLink:
+    def __init__(self) -> None:
+        self.commands: list[str] = []
+        self.forced_port = None
+        self.last_port = None
+        self.last_baud = None
+
+    def send(self, command: str) -> bool:
+        self.commands.append(command)
+        return True
+
+    def reconnect(self) -> None:
+        pass
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    app = QApplication.instance() or QApplication([])
+    yield app
+
+
+@pytest.fixture
+def tab(qapp, monkeypatch):
+    monkeypatch.setattr(devices_module, "list_ports", lambda: [])
+    config = AppConfig(ble_names={"e4:98:bb:79:65:17": "Спальня"})
+    link = FakeLink()
+    app = LedHubApp(link, config)
+    changes: list[bool] = []
+    logs: list[str] = []
+    widget = DevicesTab(app, link, lambda: changes.append(True), logs.append)
+    return widget, app, link, changes, logs
+
+
+def sample_status() -> dict:
+    return {
+        "type": "status",
+        "nodes": [
+            {
+                "id": 1,
+                "mac": "AA:AA:AA:AA:AA:01",
+                "online": True,
+                "strips": [
+                    {"id": 1, "ble": True, "bleMac": "E4:98:BB:79:65:17"},
+                    {"id": 2, "ble": False, "bleMac": "00:00:00:00:00:00"},
+                ],
+            },
+            {
+                "id": 2,
+                "mac": "AA:AA:AA:AA:AA:02",
+                "online": False,
+                "strips": [
+                    {"id": 1, "ble": False, "bleMac": "E4:98:BB:3D:AF:AA"},
+                    {"id": 2, "ble": False, "bleMac": "00:00:00:00:00:00"},
+                ],
+            },
+        ],
+    }
+
+
+def test_table_from_status(tab):
+    widget, _app, _link, _changes, _logs = tab
+    widget.update_status(sample_status())
+    assert widget.device_table.rowCount() == 4
+    assert widget.device_table.item(0, 5).text() == "e4:98:bb:79:65:17"
+    assert widget.device_table.item(0, 6).text() == "Спальня"
+    assert widget.device_table.item(1, 5).text() == "—"
+    assert widget.device_table.item(1, 2).text() == "ONLINE"
+    assert widget.device_table.item(2, 2).text() == "OFFLINE"
+
+
+def test_scan_dedup_and_commands(tab):
+    widget, _app, link, _changes, _logs = tab
+    widget.scan_ble()
+    assert link.commands[-1] == "scan"
+    widget.add_found("E4:98:BB:79:65:17", -60, "LEDnet")
+    widget.add_found("e4:98:bb:79:65:17", -55, "LEDnet")
+    assert widget.scan_list.count() == 1
+    assert "-55" in widget.scan_list.item(0).text()
+
+    widget.update_status(sample_status())
+    widget.device_table.selectRow(1)
+    widget.scan_list.setCurrentRow(0)
+    widget._assign_mac()
+    assert link.commands[-1] == "node 1 mac 2 e4:98:bb:79:65:17"
+
+    widget.device_table.selectRow(0)
+    widget._clear_mac()
+    assert link.commands[-1] == "node 1 mac clear 1"
+
+
+def test_save_device_name(tab):
+    widget, app, _link, changes, _logs = tab
+    widget.update_status(sample_status())
+    widget.device_table.selectRow(0)
+    widget.device_name.setText("  Новое имя  ")
+    widget._save_device_name()
+    assert app.config.ble_names["e4:98:bb:79:65:17"] == "Новое имя"
+    assert changes
+    assert widget.device_table.item(0, 6).text() == "Новое имя"
+
+
+def test_refresh_devices_sends_json(tab):
+    widget, _app, link, _changes, _logs = tab
+    widget.refresh_devices()
+    assert link.commands[-1] == "status json"
+
+
+def test_main_window_parses_status_json(qapp, tmp_path):
+    from ledhub.ui.qt.main_window import MainWindow
+
+    window = MainWindow(config_path=tmp_path / "cfg.json", start_link=False)
+    window._handle_status_json(json.dumps(sample_status()))
+    assert window.devices.device_table.rowCount() == 4
+    window.close()

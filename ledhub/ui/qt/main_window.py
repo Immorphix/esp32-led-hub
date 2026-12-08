@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from datetime import datetime
 from pathlib import Path
@@ -109,13 +110,21 @@ class MainWindow(QMainWindow):
             self.animations.cancel()
             self.control.sync_from_app()
             self._append_log("Кнопка платы: подсветка ВЫКЛ")
+        elif event.kind == "found":
+            self.devices.add_found(event.mac, event.rssi or 0, event.name)
         elif event.kind == "raw":
-            self._append_log(event.text)
+            if event.text.lstrip().startswith('{"type":"status"'):
+                self._handle_status_json(event.text)
+            else:
+                self._append_log(event.text)
 
     def _on_link_state(self, state: LinkState) -> None:
         self.control.set_link_state(state)
         if state.connected:
             self.statusBar().showMessage(f"Подключено: {state.port} @ {state.baud}")
+            self.devices.refresh_devices()
+            QTimer.singleShot(3000, self.devices.refresh_devices)
+            QTimer.singleShot(8000, self.devices.refresh_devices)
         else:
             self.statusBar().showMessage(state.message or "Нет связи")
 
@@ -172,6 +181,14 @@ class MainWindow(QMainWindow):
     def _on_animation_finished(self, _kind: str) -> None:
         self.control.sync_from_app()
         self._append_log("Анимация завершена")
+
+    def _handle_status_json(self, text: str) -> None:
+        try:
+            data = json.loads(text)
+        except ValueError:
+            return
+        if isinstance(data, dict) and data.get("type") == "status":
+            self.devices.update_status(data)
 
     def _append_log(self, text: str) -> None:
         control = getattr(self, "control", None)

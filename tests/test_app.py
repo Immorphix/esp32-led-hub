@@ -121,3 +121,9 @@ def test_voice_cycle_goes_to_handler():
     app.apply_voice(cmd, animation_handler=lambda _target, action: calls.append(action.kind) or True)
     assert calls == ["cycle"]
     assert sender.commands == []
+
+
+def test_snapshot_keeps_ble_names():
+    config = AppConfig(ble_names={"e4:98:bb:79:65:17": "Спальня"})
+    app, _ = make_app(config)
+    assert app.snapshot().ble_names == {"e4:98:bb:79:65:17": "Спальня"}
