@@ -135,7 +135,8 @@
   Ветка прошивки `fix/p2-proto` уже влита. Все три платы прошиты 2.2.0
   (gateway + оба узла).
 - **v2.2.0** — тег на `main`, GitHub Release с ассетами
-  `ledhub-2.2.0-{gateway,node}.zip` (SHA-256 в релиз-нотах).
+  `ledhub-2.2.0-{gateway,node}.zip` (SHA-256 в релиз-нотах):
+  https://github.com/Immorphix/esp32-led-hub/releases/tag/v2.2.0
 - **v2.1.0** — тег `v2.1.0` (коммит `cbb008f`), GitHub Release опубликован
   2026-12-08 с ассетами `ledhub-2.1.0-{gateway,node}.zip` (SHA-256 в
   релиз-нотах). Те же архивы — в `dist/release`.
