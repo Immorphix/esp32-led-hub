@@ -2,12 +2,26 @@
 
 from __future__ import annotations
 
+import os
 import sys
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QLockFile, QStandardPaths
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from .ui.qt import MainWindow
 from .ui.qt.style import build_qss
+
+LOCK_NAME = "ledhub-app.lock"
+
+
+def acquire_instance_lock() -> QLockFile | None:
+    """Один экземпляр: второй процесс не должен дёргать тот же COM-порт."""
+    base = QStandardPaths.writableLocation(QStandardPaths.TempLocation)
+    lock = QLockFile(os.path.join(base, LOCK_NAME))
+    lock.setStaleLockTime(30_000)
+    if lock.tryLock(100):
+        return lock
+    return None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -19,13 +33,29 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationName("LED Hub")
     app.setStyleSheet(build_qss())
 
+    lock = None
+    if not smoke:
+        lock = acquire_instance_lock()
+        if lock is None:
+            QMessageBox.information(
+                None,
+                "LED Hub",
+                "LED Hub уже запущен.\n"
+                "Закройте другое окно приложения: два экземпляра "
+                "мешают друг другу работать с COM-портом.",
+            )
+            return 0
+
     window = MainWindow(start_link=not smoke)
     window.show()
     if smoke:
         from PySide6.QtCore import QTimer
 
         QTimer.singleShot(1500, app.quit)
-    return app.exec()
+    result = app.exec()
+    if lock is not None:
+        lock.unlock()
+    return result
 
 
 if __name__ == "__main__":
