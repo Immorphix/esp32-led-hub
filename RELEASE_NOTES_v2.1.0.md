@@ -70,5 +70,7 @@
 ## Артефакты
 
 - `ledhub-2.1.0-gateway.zip` — bootloader.bin, partitions.bin, boot_app0.bin, firmware.bin.
+  SHA-256 `76039DAE411E57EAF6B59D2FAE771A87C96422C627D498E0588F5BCB4A3D6259`.
 - `ledhub-2.1.0-node.zip` — то же для узла.
+  SHA-256 `6C79DB14E977F136428434EF37E50DB598961D9C711F155D3CBBFC8B75AC6F03`.
 - Провижининг: `python tools/provision.py --node COM5=1 --node COM6=2 --gateway COM7`.

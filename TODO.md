@@ -33,7 +33,7 @@
   - [x] `set_wifi.py`: ждёт `ssid saved`/`pass saved`, затем `connected`/`ERR`
 - [x] `PROTO_VERSION` 2 (статус 16 байт, `static_assert`), прошиты все платы 2.1.0
 - [x] README: раздел «Дубли узлов и BLE-арбитраж» + ограничение NVS-пароля
-- [x] Обновить `main`, push, тег `v2.1.0` (GitHub Release — ассеты вручную)
+- [x] Обновить `main`, push, тег `v2.1.0`, GitHub Release с двумя zip
 - [ ] P3 после 2.1: проверять результат `disconnect` в `stopSta`; не тримить
   пробелы в SSID/пароле; логировать остальные статусы `begin`
 
