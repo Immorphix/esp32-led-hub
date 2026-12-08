@@ -24,11 +24,11 @@ from PySide6.QtWidgets import (
 from ...hardware.link import list_ports
 
 BAUDS = (2000000, 1500000, 921600, 460800, 230400, 115200, 57600)
-ZERO_MAC = "00:00:00:00:00:00"
 
 
 class DevicesTab(QWidget):
     names_changed = Signal()
+    target_changed = Signal()
 
     def __init__(self, app, link, on_change, log, parent=None) -> None:
         super().__init__(parent)
@@ -89,14 +89,17 @@ class DevicesTab(QWidget):
         refresh = QPushButton("Обновить устройства")
         refresh.clicked.connect(self.refresh_devices)
         row.addWidget(refresh)
+        self.manage_button = QPushButton("Управлять")
+        self.manage_button.clicked.connect(self._manage_selected)
+        row.addWidget(self.manage_button)
         self.devices_status = QLabel("Нет данных")
         self.devices_status.setObjectName("muted")
         row.addWidget(self.devices_status, 1)
         layout.addLayout(row)
 
-        self.device_table = QTableWidget(0, 7)
+        self.device_table = QTableWidget(0, 6)
         self.device_table.setHorizontalHeaderLabels(
-            ["Узел", "Лента", "ONLINE", "BLE", "MAC узла", "MAC ленты", "Имя"]
+            ["Лента", "MAC ленты", "Состояние", "Узел", "Слот", "MAC узла"]
         )
         self.device_table.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows
@@ -263,58 +266,74 @@ class DevicesTab(QWidget):
 
     def update_status(self, data: dict) -> None:
         nodes = data.get("nodes")
-        if not isinstance(nodes, list):
-            return
+        if isinstance(nodes, list):
+            self.app.update_nodes(nodes)
+        else:
+            strips = data.get("strips")
+            if isinstance(strips, list):
+                self.app.update_strips(strips)
 
-        self.device_table.setRowCount(0)
-        self.device_name.clear()
-        for node in nodes:
-            if not isinstance(node, dict):
-                continue
-            try:
-                node_id = int(node.get("id", 0))
-            except (TypeError, ValueError):
-                continue
-            node_mac = str(node.get("mac", ""))
-            online = bool(node.get("online"))
-            strips = node.get("strips")
-            if not isinstance(strips, list):
-                continue
-            for strip in strips:
-                if not isinstance(strip, dict):
-                    continue
-                try:
-                    strip_id = int(strip.get("id", 0))
-                except (TypeError, ValueError):
-                    continue
-                mac = str(strip.get("bleMac") or "").strip().lower()
-                if mac == ZERO_MAC:
-                    mac = ""
-                name = self.app.config.ble_names.get(mac, "") if mac else ""
-                row = self.device_table.rowCount()
-                self.device_table.insertRow(row)
-                values = [
-                    str(node_id),
-                    f"#{strip_id}",
-                    "ONLINE" if online else "OFFLINE",
-                    "BLE" if strip.get("ble") else "—",
-                    node_mac,
-                    mac or "—",
-                    name,
-                ]
-                for column, value in enumerate(values):
-                    item = QTableWidgetItem(value)
-                    if column == 0:
-                        item.setData(
-                            Qt.ItemDataRole.UserRole, (node_id, strip_id, mac)
-                        )
+        selected = self._selected_device()
+        selected_key = (selected[0], selected[1]) if selected is not None else None
+
+        slots = self.app.slots
+        while self.device_table.rowCount() > len(slots):
+            self.device_table.removeRow(self.device_table.rowCount() - 1)
+        while self.device_table.rowCount() < len(slots):
+            self.device_table.insertRow(self.device_table.rowCount())
+
+        for row, slot in enumerate(slots):
+            name = self.app.config.ble_names.get(slot.mac, "") if slot.mac else ""
+            values = [
+                name or slot.mac or "свободный слот",
+                slot.mac or "—",
+                "ONLINE" if slot.online else "OFFLINE",
+                str(slot.node),
+                f"#{slot.strip}",
+                slot.node_mac or "—",
+            ]
+            for column, value in enumerate(values):
+                item = self.device_table.item(row, column)
+                if item is None:
+                    item = QTableWidgetItem()
                     self.device_table.setItem(row, column, item)
+                item.setText(value)
+                if column == 0:
+                    item.setData(
+                        Qt.ItemDataRole.UserRole, (slot.node, slot.strip, slot.mac)
+                    )
 
-        online_nodes = sum(
-            1 for node in nodes if isinstance(node, dict) and node.get("online")
-        )
-        self.devices_status.setText(f"Узлов: {len(nodes)}, online: {online_nodes}")
+        if selected_key is not None:
+            for row in range(self.device_table.rowCount()):
+                item = self.device_table.item(row, 0)
+                data = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+                if isinstance(data, tuple) and data[:2] == selected_key:
+                    self.device_table.selectRow(row)
+                    break
+
+        online = sum(1 for slot in slots if slot.online)
+        self.devices_status.setText(f"Лент: {len(slots)}, online: {online}")
         self._update_assign_state()
+
+    def _manage_selected(self) -> None:
+        device = self._selected_device()
+        if device is None:
+            return
+        node_id, strip_id, mac = device
+        index = next(
+            (
+                position
+                for position, slot in enumerate(self.app.slots, start=1)
+                if slot.node == node_id and slot.strip == strip_id
+            ),
+            None,
+        )
+        if index is None:
+            return
+        self.app.config = replace(self.app.config, target=index, target_mac=mac)
+        self.on_change()
+        self.target_changed.emit()
+        self.log(f"Цель управления: узел {node_id}, лента {strip_id}")
 
     def _selected_device(self) -> tuple[int, int, str] | None:
         row = self.device_table.currentRow()
@@ -345,6 +364,7 @@ class DevicesTab(QWidget):
         self.assign_button.setEnabled(device is not None and has_found)
         self.clear_button.setEnabled(device is not None and bool(device[2]))
         self.save_name_button.setEnabled(device is not None and bool(device[2]))
+        self.manage_button.setEnabled(device is not None)
 
     def _assign_mac(self) -> None:
         device = self._selected_device()
@@ -390,14 +410,15 @@ class DevicesTab(QWidget):
             names.pop(mac, None)
         self.app.config = replace(self.app.config, ble_names=names)
         self.on_change()
+        self.names_changed.emit()
 
         for row in range(self.device_table.rowCount()):
             item = self.device_table.item(row, 0)
             data = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
             if isinstance(data, tuple) and len(data) == 3 and data[2] == mac:
-                name_item = self.device_table.item(row, 6)
+                name_item = self.device_table.item(row, 0)
                 if name_item is not None:
-                    name_item.setText(name)
+                    name_item.setText(name or mac)
         self.log(f"Имя для {mac}: {name or 'удалено'}")
 
     # ---------- имена и сервис ----------

@@ -185,14 +185,14 @@ class SerialLink:
         with self._lock:
             ser = self._serial
             if not ser or not self._connected:
-                if command != "status":
+                if command not in ("status", "status json"):
                     self._log(f"(нет связи) {command}")
                 return False
             try:
                 ser.write((command + "\n").encode("utf-8"))
             except Exception:  # noqa: BLE001
                 return False
-        if command != "status":
+        if command not in ("status", "status json"):
             self._log(f"> {command}")
         return True
 

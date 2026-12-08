@@ -127,3 +127,88 @@ def test_snapshot_keeps_ble_names():
     config = AppConfig(ble_names={"e4:98:bb:79:65:17": "Спальня"})
     app, _ = make_app(config)
     assert app.snapshot().ble_names == {"e4:98:bb:79:65:17": "Спальня"}
+
+
+def sample_nodes() -> list[dict]:
+    return [
+        {
+            "id": 1,
+            "mac": "AA:AA:AA:AA:AA:01",
+            "online": True,
+            "strips": [
+                {
+                    "id": 1,
+                    "ble": True,
+                    "bleMac": "E4:98:BB:79:65:17",
+                    "power": True,
+                    "bright": 40,
+                    "r": 10,
+                    "g": 20,
+                    "b": 30,
+                },
+                {"id": 2, "ble": False, "bleMac": "00:00:00:00:00:00"},
+            ],
+        },
+        {
+            "id": 2,
+            "mac": "AA:AA:AA:AA:AA:02",
+            "online": False,
+            "strips": [
+                {"id": 1, "ble": True, "bleMac": "E4:98:BB:3D:AF:AA"},
+                {"id": 2, "ble": False, "bleMac": "00:00:00:00:00:00"},
+            ],
+        },
+    ]
+
+
+def test_update_nodes_builds_slots_and_prefix():
+    app, _sender = make_app()
+    app.update_nodes(sample_nodes())
+    assert [(slot.node, slot.strip) for slot in app.slots] == [(1, 1), (1, 2), (2, 1), (2, 2)]
+    assert app.slots[0].mac == "e4:98:bb:79:65:17"
+    assert app.slots[0].online is True
+    assert app.slots[2].online is False
+    assert app.target_prefix(1) == "node 1 1 "
+    assert app.target_prefix(2) == "node 1 2 "
+    assert app.target_prefix(0) == ""
+
+
+def test_strip_target_commands():
+    app, sender = make_app()
+    app.update_nodes(sample_nodes())
+    app.set_power(1, True)
+    app.set_color(2, (1, 2, 3))
+    app.set_brightness(3, 55)
+    assert sender.commands == [
+        "node 1 1 on",
+        "node 1 2 rgb 1 2 3",
+        "node 2 1 bri 55",
+    ]
+
+
+def test_all_strips_use_every_slot():
+    app, sender = make_app()
+    app.update_nodes(sample_nodes())
+    app.set_power(0, False)
+    assert sender.commands == [
+        "node 1 1 off",
+        "node 1 2 off",
+        "node 2 1 off",
+        "node 2 2 off",
+    ]
+
+
+def test_update_nodes_restores_target_by_mac():
+    config = AppConfig(target_mac="e4:98:bb:3d:af:aa")
+    app, _ = make_app(config)
+    app.update_nodes(sample_nodes())
+    assert app.config.target == 3
+
+
+def test_slot_state_comes_from_json():
+    app, _ = make_app()
+    app.update_nodes(sample_nodes())
+    state = app.slot_state(1)
+    assert state.power is True
+    assert state.bright == 40
+    assert state.rgb == (10, 20, 30)

@@ -32,6 +32,7 @@ def test_mapping_key_order_matches_old_save():
         "strip_names",
         "ble_names",
         "target",
+        "target_mac",
         "port",
         "baud",
         "scenarios",
@@ -47,6 +48,18 @@ def test_port_and_baud_validation():
     cfg = config.AppConfig.from_mapping({"port": "   ", "baud": 0})
     assert cfg.port is None
     assert cfg.baud is None
+
+
+def test_target_mac_validation_and_round_trip():
+    cfg = config.AppConfig.from_mapping(
+        {"target": 2, "target_mac": " E4:98:BB:79:65:17 "}
+    )
+    assert cfg.target == 2
+    assert cfg.target_mac == "e4:98:bb:79:65:17"
+    assert cfg.to_mapping()["target_mac"] == "e4:98:bb:79:65:17"
+
+    assert config.AppConfig.from_mapping({"target_mac": "zz"}).target_mac == ""
+    assert config.AppConfig.from_mapping({}).target_mac == ""
 
 
 def test_names_are_cleaned_and_deduplicated():

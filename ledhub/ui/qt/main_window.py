@@ -64,6 +64,10 @@ class MainWindow(QMainWindow):
         self._night_timer.setInterval(30_000)
         self._night_timer.timeout.connect(self._check_night)
         self._night_timer.start()
+        self._status_timer = QTimer(self)
+        self._status_timer.setInterval(5000)
+        self._status_timer.timeout.connect(self._poll_status)
+        self._status_timer.start()
         self.statusBar().showMessage("Поиск платы…")
 
     # ---------- построение ----------
@@ -84,6 +88,7 @@ class MainWindow(QMainWindow):
         self.bridge.link_state.connect(self._on_link_state)
         self.bridge.log_message.connect(self._append_log)
         self.devices.names_changed.connect(self.control.refresh_names)
+        self.devices.target_changed.connect(self.control.refresh_slots)
         self.control.mic_toggle_requested.connect(self._toggle_mic)
         self.control.fade_requested.connect(self._start_fade)
         self.control.cycle_requested.connect(self._start_cycle)
@@ -100,9 +105,7 @@ class MainWindow(QMainWindow):
 
     def _on_board_event(self, event: BoardEvent) -> None:
         self.app.handle_event(event)
-        if event.kind == "status":
-            self.control.set_strip_status(self.app.online.strip1, self.app.online.strip2)
-        elif event.kind == "button_on":
+        if event.kind == "button_on":
             self.animations.cancel()
             self.control.sync_from_app()
             self._append_log("Кнопка платы: подсветка ВКЛ")
@@ -187,8 +190,14 @@ class MainWindow(QMainWindow):
             data = json.loads(text)
         except ValueError:
             return
-        if isinstance(data, dict) and data.get("type") == "status":
-            self.devices.update_status(data)
+        if not isinstance(data, dict) or data.get("type") != "status":
+            return
+        self.devices.update_status(data)
+        self.control.refresh_slots()
+
+    def _poll_status(self) -> None:
+        if self.link.connected:
+            self.link.send("status json")
 
     def _append_log(self, text: str) -> None:
         control = getattr(self, "control", None)
