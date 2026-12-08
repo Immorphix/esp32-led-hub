@@ -15,6 +15,8 @@ enum class MsgType : uint8_t {
     Ack = 4,       // подтверждение прикладного уровня
     Status = 5,    // состояние узла
     Event = 6,     // событие (кнопка и т.п.)
+    BleDevice = 7, // найденная BLE-лента (узел -> шлюз)
+    SetStripMac = 8, // назначить MAC ленты (шлюз -> узел)
 };
 
 enum class CmdKind : uint8_t {
@@ -22,6 +24,7 @@ enum class CmdKind : uint8_t {
     Rgb = 2,
     Bright = 3,
     Cct = 4,
+    Scan = 5,       // принудительный BLE-скан
     Ping = 9,
 };
 
@@ -54,7 +57,8 @@ struct WireStrip {
     uint8_t r = 255;
     uint8_t g = 190;
     uint8_t b = 110;
-    uint8_t ble = 0;  // 1 = BLE-лента реально подключена
+    uint8_t ble = 0;      // 1 = BLE-лента реально подключена
+    uint8_t mac[6] = {};  // MAC BLE-ленты в порядке записи
 } __attribute__((packed));
 
 struct StatusPayload {
@@ -62,11 +66,24 @@ struct StatusPayload {
     uint32_t uptimeSec = 0;  // старые узлы могли не присылать хвост
 } __attribute__((packed));
 
-// 12 байт только ленты; полный payload — 16 байт.
+struct BleDevicePayload {
+    uint8_t mac[6];
+    int8_t rssi;
+    char name[24];
+} __attribute__((packed));
+
+struct SetMacPayload {
+    uint8_t strip;
+    uint8_t mac[6];
+} __attribute__((packed));
+
+// 24 байта только ленты; полный payload — 28 байт.
 constexpr size_t STATUS_STRIPS_SIZE = sizeof(WireStrip) * STRIP_COUNT;
 constexpr size_t STATUS_PAYLOAD_SIZE = sizeof(StatusPayload);
-static_assert(sizeof(WireStrip) == 6, "WireStrip layout changed: bump PROTO_VERSION");
-static_assert(sizeof(StatusPayload) == 16, "StatusPayload layout changed: bump PROTO_VERSION");
+static_assert(sizeof(WireStrip) == 12, "WireStrip layout changed: bump PROTO_VERSION");
+static_assert(sizeof(StatusPayload) == 28, "StatusPayload layout changed: bump PROTO_VERSION");
+static_assert(sizeof(BleDevicePayload) == 31, "BleDevicePayload layout changed");
+static_assert(sizeof(SetMacPayload) == 7, "SetMacPayload layout changed");
 
 uint16_t crc16_ccitt(const uint8_t* data, size_t len);
 

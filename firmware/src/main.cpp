@@ -8,6 +8,7 @@
 #include <freertos/queue.h>
 
 #include <cstring>
+#include <cstdio>
 
 #include "common.h"
 #include "config.h"
@@ -167,6 +168,10 @@ bool setChannel(uint8_t channel) {
 }
 
 void applyLocal(const CommandPayload& cmd) {
+    if (cmd.kind == CmdKind::Scan) {
+        g_strips.requestScan(BLE_SCAN_DURATION_MS);
+        return;
+    }
     const int first = cmd.strip == 0 ? 1 : cmd.strip;
     const int last = cmd.strip == 0 ? STRIP_COUNT : cmd.strip;
     for (int index = first; index <= last; ++index) {
@@ -214,8 +219,26 @@ void sendStatusToMaster() {
         payload.strips[index - 1].g = state.rgb.g;
         payload.strips[index - 1].b = state.rgb.b;
         payload.strips[index - 1].ble = g_strips.isOnline(index) ? 1 : 0;
+        g_strips.getMacBytes(index, payload.strips[index - 1].mac);
     }
     payload.uptimeSec = millis() / 1000u;
+    memcpy(frame.payload, &payload, sizeof(payload));
+    g_link.send(g_masterMacCopy, frame, false);
+}
+
+void sendBleDevice(const BleDeviceInfo& device) {
+    if (!g_haveMaster) {
+        return;
+    }
+    Frame frame;
+    frame.type = MsgType::BleDevice;
+    frame.node = g_selfId;
+    frame.seq = ++g_seq;
+    frame.len = sizeof(BleDevicePayload);
+    BleDevicePayload payload{};
+    memcpy(payload.mac, device.mac, 6);
+    payload.rssi = device.rssi;
+    strncpy(payload.name, device.name, sizeof(payload.name) - 1);
     memcpy(frame.payload, &payload, sizeof(payload));
     g_link.send(g_masterMacCopy, frame, false);
 }
@@ -311,6 +334,16 @@ void handleLocalSerial(const SerialCommand& cmd) {
             }
             break;
         }
+        case SerialKind::MacClear: {
+            if (g_strips.clearMac(cmd.strip)) {
+                sendStatusToMaster();
+                Serial.printf("[MAC] clear #%d\n", cmd.strip);
+                Serial.println("[OK] mac clear");
+            } else {
+                Serial.println("[ERR] mac clear");
+            }
+            break;
+        }
         case SerialKind::MacReset: {
             char mac[18];
             g_strips.getMac(1, mac, sizeof(mac));
@@ -400,6 +433,63 @@ void stopSta() {
     }
 }
 
+int hexValue(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+bool parseMacBytes(const char* text, uint8_t out[6]) {
+    if (text == nullptr || strlen(text) != 17) return false;
+    for (int i = 0; i < 6; ++i) {
+        const int hi = hexValue(text[i * 3]);
+        const int lo = hexValue(text[i * 3 + 1]);
+        if (hi < 0 || lo < 0) return false;
+        out[i] = static_cast<uint8_t>((hi << 4) | lo);
+        if (i < 5 && text[i * 3 + 2] != ':') return false;
+    }
+    return true;
+}
+
+void formatMacText(const uint8_t mac[6], char out[18]) {
+    snprintf(out, 18, "%02X:%02X:%02X:%02X:%02X:%02X",
+             mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+}
+
+int startBleScan(uint8_t onlyNode) {
+    CommandPayload cmd;
+    cmd.kind = CmdKind::Scan;
+    int sent = 0;
+    for (const NodeInfo& node : g_registry) {
+        if (!node.online) continue;
+        if (onlyNode != 0 && node.id != onlyNode) continue;
+        if (g_link.send(node.mac, make_command(node.id, ++g_seq, cmd), false)) {
+            ++sent;
+        }
+    }
+    Serial.printf("[SCAN] nodes=%d\n", sent);
+    return sent;
+}
+
+bool sendStripMac(uint8_t nodeId, uint8_t strip, const uint8_t mac[6]) {
+    NodeInfo* node = g_registry.byId(nodeId);
+    if (node == nullptr || !node->online) {
+        Serial.printf("[ERR] mac: узел %u offline\n", static_cast<unsigned>(nodeId));
+        return false;
+    }
+    Frame frame;
+    frame.type = MsgType::SetStripMac;
+    frame.node = nodeId;
+    frame.seq = ++g_seq;
+    frame.len = sizeof(SetMacPayload);
+    SetMacPayload payload{};
+    payload.strip = strip;
+    memcpy(payload.mac, mac, 6);
+    memcpy(frame.payload, &payload, sizeof(payload));
+    return g_link.send(node->mac, frame, false);
+}
+
 void handleGatewaySerial(const SerialCommand& cmd) {
     CommandPayload wire;
     wire.strip = static_cast<uint8_t>(cmd.strip);
@@ -432,6 +522,52 @@ void handleGatewaySerial(const SerialCommand& cmd) {
                 : routeByStrip(cmd.strip, wire);
             Serial.println(sent ? "[OK] bri" : "[ERR] bri");
             break;
+        case SerialKind::Scan:
+            startBleScan(static_cast<uint8_t>(cmd.node));
+            break;
+        case SerialKind::MacSet: {
+            if (cmd.node == 0) {
+                Serial.println("[ERR] mac: node N mac S <mac>");
+                break;
+            }
+            uint8_t mac[6];
+            if (!parseMacBytes(cmd.mac, mac)) {
+                Serial.println("[ERR] mac");
+                break;
+            }
+            if (sendStripMac(static_cast<uint8_t>(cmd.node),
+                             static_cast<uint8_t>(cmd.strip), mac)) {
+                Serial.printf("[MAC] node %d strip %d -> %s\n", cmd.node, cmd.strip,
+                              cmd.mac);
+                Serial.println("[OK] mac");
+            }
+            break;
+        }
+        case SerialKind::MacClear: {
+            if (cmd.node == 0) {
+                Serial.println("[ERR] mac clear: node N mac clear S");
+                break;
+            }
+            const uint8_t zero[6] = {};
+            if (sendStripMac(static_cast<uint8_t>(cmd.node),
+                             static_cast<uint8_t>(cmd.strip), zero)) {
+                Serial.printf("[MAC] node %d strip %d cleared\n", cmd.node, cmd.strip);
+                Serial.println("[OK] mac clear");
+            }
+            break;
+        }
+        case SerialKind::MacShow: {
+            for (const NodeInfo& node : g_registry) {
+                char first[18] = "?";
+                char second[18] = "?";
+                if (node.hasStatus) {
+                    formatMacText(node.status.strips[0].mac, first);
+                    formatMacText(node.status.strips[1].mac, second);
+                }
+                Serial.printf("[MAC] node %u #1=%s #2=%s\n", node.id, first, second);
+            }
+            break;
+        }
         case SerialKind::Status:
             printPortState();
             break;
@@ -557,6 +693,22 @@ void handleFrame(const Frame& frame, const uint8_t mac[6], int8_t rssi) {
     }
 
 #ifdef ROLE_NODE
+    if (frame.type == MsgType::SetStripMac && frame.len >= sizeof(SetMacPayload)) {
+        memcpy(g_masterMacCopy, mac, 6);
+        g_haveMaster = true;
+        g_lastMasterMs = millis();
+        SetMacPayload payload;
+        memcpy(&payload, frame.payload, sizeof(payload));
+        char text[18];
+        snprintf(text, sizeof(text), "%02x:%02x:%02x:%02x:%02x:%02x",
+                 payload.mac[0], payload.mac[1], payload.mac[2], payload.mac[3],
+                 payload.mac[4], payload.mac[5]);
+        const bool ok = g_strips.setMac(payload.strip, text);
+        sendStatusToMaster();
+        Serial.printf("[MAC] #%u=%s %s\n", static_cast<unsigned>(payload.strip), text,
+                      ok ? "ok" : "err");
+        return;
+    }
     if (frame.type == MsgType::Command) {
         memcpy(g_masterMacCopy, mac, 6);
         g_haveMaster = true;
@@ -567,6 +719,20 @@ void handleFrame(const Frame& frame, const uint8_t mac[6], int8_t rssi) {
             sendStatusToMaster();
         }
         sendAck(mac, frame.seq);
+    }
+#endif
+
+#ifdef ROLE_GATEWAY
+    if (frame.type == MsgType::BleDevice) {
+        if (frame.len >= sizeof(BleDevicePayload)) {
+            BleDevicePayload payload;
+            memcpy(&payload, frame.payload, sizeof(payload));
+            payload.name[sizeof(payload.name) - 1] = '\0';
+            char text[18];
+            formatMacText(payload.mac, text);
+            Serial.printf("[FOUND] device %s %d %s\n", text, payload.rssi, payload.name);
+        }
+        return;
     }
 #endif
 }
@@ -779,6 +945,10 @@ void loop() {
 
 #ifdef ROLE_NODE
     g_strips.loop();
+    BleDeviceInfo found;
+    while (g_strips.popFound(found)) {
+        sendBleDevice(found);
+    }
     for (int index = 1; index <= STRIP_COUNT; ++index) {
         g_stripOnline[index - 1] = g_strips.isOnline(index);
     }

@@ -75,9 +75,12 @@ unsigned long g_lastScanMs = 0;
 // Список найденных LED-устройств (аналог foundDevices из .ino).
 struct FoundDevice {
     uint8_t mac[6];
+    int8_t rssi;
+    char name[24];
 };
 FoundDevice g_found[kFoundMax];
 int g_foundCount = 0;
+SemaphoreHandle_t g_foundMux = nullptr;
 
 // ==================== MAC-АДРЕСА ====================
 
@@ -119,20 +122,46 @@ void macToLe(const char* mac, uint8_t out[6]) {
 }
 
 void resetFoundDevices() {
-    g_foundCount = 0;
-}
-
-bool isFoundDevice(const uint8_t mac[6]) {
-    for (int i = 0; i < g_foundCount; i++) {
-        if (memcmp(g_found[i].mac, mac, 6) == 0) return true;
+    if (g_foundMux == nullptr) {
+        g_foundCount = 0;
+        return;
     }
-    return false;
+    if (xSemaphoreTake(g_foundMux, portMAX_DELAY) == pdTRUE) {
+        g_foundCount = 0;
+        xSemaphoreGive(g_foundMux);
+    }
 }
 
-void rememberFoundDevice(const uint8_t mac[6]) {
-    if (g_foundCount >= kFoundMax || isFoundDevice(mac)) return;
-    memcpy(g_found[g_foundCount].mac, mac, 6);
-    g_foundCount++;
+void rememberFoundDevice(const uint8_t mac[6], int8_t rssi, const char* name) {
+    if (g_foundMux == nullptr) return;
+    if (xSemaphoreTake(g_foundMux, pdMS_TO_TICKS(20)) != pdTRUE) return;
+
+    int slot = -1;
+    for (int i = 0; i < g_foundCount; ++i) {
+        if (memcmp(g_found[i].mac, mac, 6) == 0) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0) {
+        if (g_foundCount >= kFoundMax) {
+            xSemaphoreGive(g_foundMux);
+            return;
+        }
+        slot = g_foundCount++;
+        memcpy(g_found[slot].mac, mac, 6);
+    }
+
+    g_found[slot].rssi = rssi;
+    size_t written = 0;
+    const char* src = (name != nullptr) ? name : "";
+    for (; src[written] != '\0' && written < sizeof(g_found[slot].name) - 1; ++written) {
+        const char c = src[written];
+        g_found[slot].name[written] = (c >= 32 && c <= 126) ? c : '?';
+    }
+    g_found[slot].name[written] = '\0';
+
+    xSemaphoreGive(g_foundMux);
 }
 
 // ==================== СОСТОЯНИЕ И NVS ====================
@@ -330,6 +359,10 @@ public:
 
         const NimBLEAddress& addr = dev->getAddress();
         const uint8_t* mac = addr.getVal();
+        uint8_t displayMac[6];
+        for (int i = 0; i < 6; ++i) {
+            displayMac[i] = mac[5 - i];
+        }
 
         // Фильтр как в .ino: сервис FFFF либо имя с префиксом LEDnet/IOTWF.
         bool looksLikeLed = dev->isAdvertisingService(g_serviceUuid);
@@ -339,7 +372,10 @@ public:
                 looksLikeLed = true;
             }
         }
-        if (looksLikeLed) rememberFoundDevice(mac);
+        if (looksLikeLed) {
+            rememberFoundDevice(displayMac, static_cast<int8_t>(dev->getRSSI()),
+                                dev->haveName() ? dev->getName().c_str() : "");
+        }
 
         for (int i = 0; i < kStripCount; i++) {
             if (memcmp(mac, g_macLe[i], 6) != 0) continue;
@@ -440,6 +476,7 @@ bool LedNetWf::begin() {
     }
 
     g_devsMux = xSemaphoreCreateMutex();
+    g_foundMux = xSemaphoreCreateMutex();
 
     if (!NimBLEDevice::init("ESP32S3_LED_Hub")) {
         g_started = false;
@@ -521,6 +558,43 @@ void LedNetWf::getMac(int strip, char* out, size_t cap) const {
 
     strncpy(out, g_macs[idx], cap - 1);
     out[cap - 1] = '\0';
+}
+
+bool LedNetWf::popFound(BleDeviceInfo& out) {
+    if (g_foundMux == nullptr) return false;
+    if (xSemaphoreTake(g_foundMux, pdMS_TO_TICKS(10)) != pdTRUE) return false;
+
+    const bool has = g_foundCount > 0;
+    if (has) {
+        memcpy(out.mac, g_found[0].mac, 6);
+        out.rssi = g_found[0].rssi;
+        strncpy(out.name, g_found[0].name, sizeof(out.name) - 1);
+        out.name[sizeof(out.name) - 1] = '\0';
+        --g_foundCount;
+        if (g_foundCount > 0) {
+            memmove(&g_found[0], &g_found[1], sizeof(FoundDevice) * g_foundCount);
+        }
+    }
+
+    xSemaphoreGive(g_foundMux);
+    return has;
+}
+
+void LedNetWf::getMacBytes(int strip, uint8_t out[6]) const {
+    if (out == nullptr) return;
+    const int idx = stripIndex(strip);
+    if (idx < 0) {
+        memset(out, 0, 6);
+        return;
+    }
+    for (int i = 0; i < 6; ++i) {
+        out[i] = static_cast<uint8_t>((hexDigit(g_macs[idx][i * 3]) << 4) |
+                                      hexDigit(g_macs[idx][i * 3 + 1]));
+    }
+}
+
+bool LedNetWf::clearMac(int strip) {
+    return setMac(strip, "00:00:00:00:00:00");
 }
 
 void LedNetWf::setPower(int strip, bool on) {
