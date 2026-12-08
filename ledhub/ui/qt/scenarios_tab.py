@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import time
 
+from PySide6.QtCore import Signal
+
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -32,6 +34,8 @@ def _parse_time(text: str) -> time | None:
 
 
 class ScenariosTab(QWidget):
+    test_motion_requested = Signal()
+
     def __init__(self, app, on_change, log, parent=None) -> None:
         super().__init__(parent)
         self.app = app
@@ -133,10 +137,17 @@ class ScenariosTab(QWidget):
         )
         grid.addWidget(self.s2_color_button, 3, 2)
 
-        hint = QLabel("PIR на текущем стенде не подключён: настройки сохраняются, но не исполняются.")
+        hint = QLabel(
+            "PIR на текущем стенде не подключён: настройки сохраняются; "
+            "кнопка ниже проигрывает сценарий вручную."
+        )
         hint.setObjectName("muted")
         hint.setWordWrap(True)
         grid.addWidget(hint, 4, 0, 1, 4)
+
+        self.test_motion = QPushButton("Тест движения")
+        self.test_motion.clicked.connect(lambda: self.test_motion_requested.emit())
+        grid.addWidget(self.test_motion, 5, 0, 1, 2)
         return box
 
     # ---------- данные ----------

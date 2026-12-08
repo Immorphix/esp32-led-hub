@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -12,10 +13,13 @@ from ... import config
 from ...app import LedHubApp
 from ...hardware.link import LinkState, SerialLink
 from ...hardware.protocol import BoardEvent
+from ...voice import nlu
+from .animation_controller import AnimationController
 from .bridge import LinkBridge
 from .control_tab import ControlTab
 from .devices_tab import DevicesTab
 from .scenarios_tab import ScenariosTab
+from .voice_service import VoiceService
 
 
 class MainWindow(QMainWindow):
@@ -41,6 +45,14 @@ class MainWindow(QMainWindow):
         )
         self.app = LedHubApp(self.link, cfg, log=self._append_log)
         self._night_active = False
+        self._last_voice_ts = 0.0
+        self.animations = AnimationController(self.app, self)
+        self.voice = VoiceService(
+            lambda text, partial: nlu.looks_like_voice_command(
+                text, self.app.config.strip_names, partial=partial
+            ),
+            parent=self,
+        )
 
         self._build()
         self._connect()
@@ -71,6 +83,17 @@ class MainWindow(QMainWindow):
         self.bridge.link_state.connect(self._on_link_state)
         self.bridge.log_message.connect(self._append_log)
         self.devices.names_changed.connect(self.control.refresh_names)
+        self.control.mic_toggle_requested.connect(self._toggle_mic)
+        self.control.fade_requested.connect(self._start_fade)
+        self.control.cycle_requested.connect(self._start_cycle)
+        self.control.animation_stop_requested.connect(self.animations.cancel)
+        self.control.manual_command.connect(self.animations.cancel)
+        self.scenarios.test_motion_requested.connect(self._start_motion)
+        self.voice.text.connect(self._on_voice_text)
+        self.voice.status.connect(self._on_voice_status)
+        self.voice.error.connect(self._on_voice_error)
+        self.animations.changed.connect(self._append_log)
+        self.animations.finished.connect(self._on_animation_finished)
 
     # ---------- события ----------
 
@@ -79,9 +102,11 @@ class MainWindow(QMainWindow):
         if event.kind == "status":
             self.control.set_strip_status(self.app.online.strip1, self.app.online.strip2)
         elif event.kind == "button_on":
+            self.animations.cancel()
             self.control.sync_from_app()
             self._append_log("Кнопка платы: подсветка ВКЛ")
         elif event.kind == "button_off":
+            self.animations.cancel()
             self.control.sync_from_app()
             self._append_log("Кнопка платы: подсветка ВЫКЛ")
         elif event.kind == "raw":
@@ -93,6 +118,60 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Подключено: {state.port} @ {state.baud}")
         else:
             self.statusBar().showMessage(state.message or "Нет связи")
+
+    def _toggle_mic(self) -> None:
+        if self.voice.running:
+            self.voice.stop()
+            self.control.set_voice_running(False)
+            self.control.set_voice_status("Микрофон выключен")
+            return
+        self.control.set_voice_status("Загрузка модели…")
+        started = self.voice.start()
+        self.control.set_voice_running(started)
+
+    def _on_voice_status(self, message: str) -> None:
+        self.control.set_voice_status(message)
+        if message == "Микрофон выключен":
+            self.control.set_voice_running(False)
+        self._append_log(f"🎤 {message}")
+
+    def _on_voice_error(self, message: str) -> None:
+        self.control.set_voice_status(message, error=True)
+        self.control.set_voice_running(False)
+        self._append_log(f"🎤 {message}")
+
+    def _on_voice_text(self, text: str, is_final: bool) -> None:
+        now = time.monotonic()
+        if now - self._last_voice_ts < 2.0:
+            self._append_log(f"🎤 пропуск: {text}")
+            return
+        command = nlu.parse_command(text, self.app.config.strip_names)
+        if command.is_empty:
+            return
+        self._last_voice_ts = now
+        self.control.set_voice_last(text)
+        self._append_log(f"🎤 {'команда' if is_final else 'частичная'}: {text}")
+        self.animations.cancel()
+        self.app.apply_voice(command, animation_handler=self.animations.start_action)
+        self.control.sync_from_app()
+
+    def _start_fade(self, target: int) -> None:
+        self.animations.start_fade(target, None, 10)
+        self.control.sync_from_app()
+
+    def _start_cycle(self, target: int) -> None:
+        self.animations.start_cycle(target)
+        self.control.sync_from_app()
+
+    def _start_motion(self) -> None:
+        if not self.animations.start_motion():
+            self._append_log("Сценарий движения выключен")
+            return
+        self.control.sync_from_app()
+
+    def _on_animation_finished(self, _kind: str) -> None:
+        self.control.sync_from_app()
+        self._append_log("Анимация завершена")
 
     def _append_log(self, text: str) -> None:
         control = getattr(self, "control", None)
@@ -111,7 +190,7 @@ class MainWindow(QMainWindow):
         if action is None:
             self._night_active = False
             return
-        if self._night_active:
+        if self._night_active or self.animations.active:
             return
         self.app.apply_night(action)
         self.control.sync_from_app()
@@ -119,6 +198,8 @@ class MainWindow(QMainWindow):
         self._append_log("Ночной режим включён")
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt API
+        self.animations.cancel()
+        self.voice.stop()
         self._save_config()
         self.link.stop()
         super().closeEvent(event)
