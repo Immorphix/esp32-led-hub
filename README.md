@@ -1,4 +1,4 @@
-# ESP32-S3 LED Hub 2.2 (dev)
+# ESP32-S3 LED Hub 2.2.0
 
 Управление BLE-лентами LEDnetWF через ESP32-S3: шлюз + узлы по ESP-NOW,
 веб-мастер на шлюзе и настольное приложение на PySide6.
@@ -115,10 +115,9 @@ python -m esptool --chip esp32s3 --port COM7 --baud 115200 `
 
 Для узлов те же адреса, но путь `.pio\build\node` и порт `COM5` или `COM6`:
 `--port COM5` вместо `--port COM7`, а в путях `.pio\build\gateway` → `.pio\build\node`.
-Готовые архивы `ledhub-2.1.0-gateway.zip` и `ledhub-2.1.0-node.zip` лежат
-в GitHub Releases (2.1.0) — внутри те же четыре `.bin` и адреса выше.
-Для 2.2.0 (протокол 3, MAC лент и BLE-скан) архивы нужно пересобрать;
-релиз 2.2.0 пока не выпущен.
+Готовые архивы `ledhub-2.2.0-gateway.zip` и `ledhub-2.2.0-node.zip` лежат
+в GitHub Releases (2.2.0) — внутри те же четыре `.bin` и адреса выше.
+Архивы 2.1.0 остаются в Releases для старых плат.
 
 После прошивки раздайте узлам номера (шлюз должен быть запущен):
 
