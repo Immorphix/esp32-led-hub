@@ -109,9 +109,9 @@
 
 - Рабочая ветка `fix/p2-proto` (P2 + `PROTO_VERSION 2`), база — `e8e9cf5`;
   `refactor/architecture`, `main` и `origin/main` синхронизированы на `e8e9cf5`.
-- **v2.1.0** — тег `v2.1.0` (коммит `cbb008f`) запушен в origin; архивы
-  `dist/release/ledhub-2.1.0-{gateway,node}.zip` собраны. GitHub Release
-  ещё не создан (нет `gh`/токена) — ассеты загрузить вручную.
+- **v2.1.0** — тег `v2.1.0` (коммит `cbb008f`), GitHub Release опубликован
+  2026-12-08 с ассетами `ledhub-2.1.0-{gateway,node}.zip` (SHA-256 в
+  релиз-нотах). Те же архивы — в `dist/release`.
 - v2.0.0 — тег `eca49f7`, GitHub Release с gateway/node zip.
 - `README.md` переписан под 2.0: прошивка, provision, set_wifi, поиск IP,
   веб-мастер. Не хватает раздела «Дубли узлов и BLE-арбитраж» и явного
@@ -119,13 +119,11 @@
 
 ## Следующие шаги (порядок)
 
-1. Создать GitHub Release v2.1.0 и приложить
-   `dist/release/ledhub-2.1.0-{gateway,node}.zip`.
-2. Qt: голос (Vosk worker), fade/cycle/motion, PyInstaller.
-3. P3: результат `disconnect` в `stopSta`; пробелы в SSID/пароле;
+1. Qt: голос (Vosk worker), fade/cycle/motion, PyInstaller.
+2. P3: результат `disconnect` в `stopSta`; пробелы в SSID/пароле;
    остальные статусы `begin`. WebSocket, OTA, шифрование, статический
    fallback, per-node MAC/`mac clear`, UI для одного узла/standby.
-4. (Опционально) проверить смену канала роутера: 11 → 6 → узлы должны
+3. (Опционально) проверить смену канала роутера: 11 → 6 → узлы должны
    пересканировать и вернуться; вернуть Auto. Живой `wifi off` — только
    когда пароль Wi-Fi под рукой (команда стирает сохранённую сеть).
 
