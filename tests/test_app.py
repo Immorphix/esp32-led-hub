@@ -97,3 +97,27 @@ def test_snapshot_keeps_state():
     snapshot = app.snapshot()
     assert snapshot.strip_states[0]["r"] == 10
     assert snapshot.strip_names == app.config.strip_names
+
+
+def test_voice_animations_go_to_handler():
+    app, sender = make_app()
+    calls = []
+    cmd = nlu.parse_command("затухни через 2 секунды", ["коридор", "спальня"])
+    assert [action.kind for action in cmd.actions] == ["fade"]
+    app.apply_voice(
+        cmd,
+        animation_handler=lambda target, action: calls.append((target, action)) or True,
+    )
+    assert calls and calls[0][0] == 0
+    assert calls[0][1].kind == "fade"
+    assert sender.commands == []
+
+
+def test_voice_cycle_goes_to_handler():
+    app, sender = make_app()
+    calls = []
+    cmd = nlu.parse_command("перелив", ["коридор", "спальня"])
+    assert [action.kind for action in cmd.actions] == ["cycle"]
+    app.apply_voice(cmd, animation_handler=lambda _target, action: calls.append(action.kind) or True)
+    assert calls == ["cycle"]
+    assert sender.commands == []
