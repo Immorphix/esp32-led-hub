@@ -98,11 +98,19 @@ class LedHubApp:
 
     # ---------- голос ----------
 
-    def apply_voice(self, command: nlu.VoiceCommand) -> bool:
+    def apply_voice(
+        self,
+        command: nlu.VoiceCommand,
+        animation_handler: Callable[[int, nlu.Action], bool] | None = None,
+    ) -> bool:
+        """Применяет команду; fade/cycle можно отдать UI-таймеру."""
         self.last_command = command.text
         ok = True
         for action in command.actions:
-            ok = self._apply_action(command.target, action) and ok
+            if animation_handler is not None and action.kind in ("fade", "cycle"):
+                ok = animation_handler(command.target, action) and ok
+            else:
+                ok = self._apply_action(command.target, action) and ok
         return ok
 
     def _apply_action(self, target: int, action: nlu.Action) -> bool:
