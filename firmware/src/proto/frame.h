@@ -77,11 +77,11 @@ struct SetMacPayload {
     uint8_t mac[6];
 } __attribute__((packed));
 
-// 24 байта только ленты; полный payload — 28 байт.
+// 48 байт только ленты; полный payload — 52 байта.
 constexpr size_t STATUS_STRIPS_SIZE = sizeof(WireStrip) * STRIP_COUNT;
 constexpr size_t STATUS_PAYLOAD_SIZE = sizeof(StatusPayload);
 static_assert(sizeof(WireStrip) == 12, "WireStrip layout changed: bump PROTO_VERSION");
-static_assert(sizeof(StatusPayload) == 28, "StatusPayload layout changed: bump PROTO_VERSION");
+static_assert(sizeof(StatusPayload) == 52, "StatusPayload layout changed: bump PROTO_VERSION");
 static_assert(sizeof(BleDevicePayload) == 31, "BleDevicePayload layout changed");
 static_assert(sizeof(SetMacPayload) == 7, "SetMacPayload layout changed");
 

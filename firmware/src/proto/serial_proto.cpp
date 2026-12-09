@@ -197,8 +197,8 @@ bool parse_serial_line(const char* line, SerialCommand& out) {
 
     take_node_prefix(&p, &out.node);
 
-    // Полоса после маршрута: "1 " или "2 ".
-    const int strip = take_number_prefix(&p, 2);
+    // Полоса после маршрута: "1 ".."STRIP_COUNT ".
+    const int strip = take_number_prefix(&p, STRIP_COUNT);
     if (strip != 0) out.strip = strip;
 
     if (equals(p, "on")) {
@@ -255,20 +255,19 @@ bool parse_serial_line(const char* line, SerialCommand& out) {
         out.kind = SerialKind::MacReset;
     } else if (starts_with(p, "mac clear ")) {
         const char* arg = p + 10;
-        if ((arg[0] == '1' || arg[0] == '2') && arg[1] == '\0') {
+        const int slot = std::atoi(arg);
+        if (slot >= 1 && slot <= STRIP_COUNT && arg[1] == '\0') {
             out.kind = SerialKind::MacClear;
-            out.strip = arg[0] - '0';
+            out.strip = slot;
         } else {
             return false;
         }
     } else if (starts_with(p, "mac ")) {
         const char* arg = p + 4;
         int idx = 0;
-        if (arg[0] == '1' && arg[1] == ' ') {
-            idx = 1;
-            arg += 2;
-        } else if (arg[0] == '2' && arg[1] == ' ') {
-            idx = 2;
+        if (arg[0] >= '1' && arg[0] <= static_cast<char>('0' + STRIP_COUNT) &&
+            arg[1] == ' ') {
+            idx = arg[0] - '0';
             arg += 2;
         }
         if (idx == 0 || !valid_mac(arg)) return false;

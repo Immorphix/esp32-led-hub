@@ -34,7 +34,7 @@ uint16_t g_seq = 0;
 uint32_t g_baud = DEFAULT_BAUD;
 char g_line[160];
 size_t g_lineLen = 0;
-bool g_stripOnline[STRIP_COUNT] = {false, false};
+bool g_stripOnline[STRIP_COUNT] = {};
 
 // Кадры из ESP-NOW callback складываем в очередь: реестр и BLE трогаем
 // только из loop(), иначе гонка с Wi-Fi задачей.
@@ -113,28 +113,27 @@ void pollIncoming() {
 
 void printPortState() {
 #ifdef ROLE_GATEWAY
-    StripState strips[STRIP_COUNT] = {};
-    bool online[STRIP_COUNT] = {};
-    int rssi[STRIP_COUNT] = {};
-    for (int index = 1; index <= STRIP_COUNT; ++index) {
-        const NodeInfo* node = g_registry.byId(static_cast<uint8_t>(index));
-        online[index - 1] = node != nullptr && node->online;
-        if (node == nullptr) {
-            continue;
+    // Шлюз печатает узлы (не ленты): у каждого своё число BLE-лент.
+    Serial.print("[STATUS]");
+    bool any = false;
+    for (const NodeInfo& node : g_registry) {
+        any = true;
+        int ble = 0;
+        if (node.hasStatus) {
+            for (int i = 0; i < STRIP_COUNT; ++i) {
+                if (node.status.strips[i].ble) {
+                    ++ble;
+                }
+            }
         }
-        rssi[index - 1] = node->rssi;
-        if (node->hasStatus) {
-            const WireStrip& wire = node->status.strips[0];
-            strips[index - 1].power = wire.power != 0;
-            strips[index - 1].bright = wire.bright;
-            strips[index - 1].rgb = Rgb{wire.r, wire.g, wire.b};
-        } else {
-            strips[index - 1].power = online[index - 1];
-        }
+        Serial.printf(" node %u: %s (BLE %d/%d, rssi %d)", node.id,
+                      node.online ? "ONLINE" : "OFFLINE", ble, STRIP_COUNT,
+                      static_cast<int>(node.rssi));
     }
-    char buf[256];
-    format_status(buf, sizeof(buf), strips, online, "ALT", rssi[0], rssi[1]);
-    Serial.println(buf);
+    if (!any) {
+        Serial.print(" no nodes");
+    }
+    Serial.println();
 #else
     for (int index = 1; index <= STRIP_COUNT; ++index) {
         const StripState& state = g_strips.state(index);
@@ -558,13 +557,15 @@ void handleGatewaySerial(const SerialCommand& cmd) {
         }
         case SerialKind::MacShow: {
             for (const NodeInfo& node : g_registry) {
-                char first[18] = "?";
-                char second[18] = "?";
-                if (node.hasStatus) {
-                    formatMacText(node.status.strips[0].mac, first);
-                    formatMacText(node.status.strips[1].mac, second);
+                Serial.printf("[MAC] node %u", node.id);
+                for (int i = 0; i < STRIP_COUNT; ++i) {
+                    char text[18] = "?";
+                    if (node.hasStatus) {
+                        formatMacText(node.status.strips[i].mac, text);
+                    }
+                    Serial.printf(" #%d=%s", i + 1, text);
                 }
-                Serial.printf("[MAC] node %u #1=%s #2=%s\n", node.id, first, second);
+                Serial.println();
             }
             break;
         }
