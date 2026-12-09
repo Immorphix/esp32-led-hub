@@ -3,8 +3,8 @@
 
 #include <cstdint>
 
-#define FW_VERSION "2.2.0"
-#define PROTO_VERSION 3
+#define FW_VERSION "2.3.0-dev"
+#define PROTO_VERSION 4
 
 // Роли: ровно одна на сборку.
 #if defined(ROLE_GATEWAY) && defined(ROLE_NODE)
@@ -25,7 +25,7 @@ constexpr uint32_t NEGOTIATED_BAUD = 921600;
 constexpr uint32_t MAX_BAUD = 2000000;
 
 // Параметры BLE-лент
-constexpr int STRIP_COUNT = 2;
+constexpr int STRIP_COUNT = 4;
 constexpr uint32_t BLE_CHECK_INTERVAL_MS = 4000;
 constexpr uint32_t BLE_SCAN_RETRY_MS = 5000;
 constexpr uint32_t BLE_SCAN_DURATION_MS = 3000;
@@ -44,5 +44,5 @@ constexpr uint32_t STATUS_REPORT_INTERVAL_MS = 5000;
 #define WEB_TOKEN "ledhub-7f3a9c"
 constexpr uint16_t WEB_PORT = 80;
 constexpr uint32_t WEB_STATUS_REFRESH_MS = 1000;
-constexpr uint16_t WEB_STATUS_JSON_MAX = 6144;
+constexpr uint16_t WEB_STATUS_JSON_MAX = 8192;
 constexpr uint8_t WEB_COMMAND_QUEUE_LEN = 8;

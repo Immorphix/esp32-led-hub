@@ -47,20 +47,24 @@
 - PlatformIO pioarduino `61.04.00` (Arduino core 4.0.0 / IDF 6.1), NimBLE 2.6,
   `partitions_16mb.csv`; env `gateway` (USB+SoftAP+ESP-NOW+HTTP, без BLE) и
   `node` (BLE-ленты+ESP-NOW, без web).
-- Сборка 2.2.0: gateway RAM 22.3% / Flash 16.8%, node 17.2% / 19.3%.
+- Сборка 2.3.0-dev: gateway RAM 22.3% / Flash 16.8%, node 17.4% / 19.3%.
 - STA: `WiFi.mode(WIFI_AP_STA)`, `WiFi.begin` из NVS; узлы при потере мастера
   >6 с сканируют каналы 1..11 по 500 мс (world-safe country `"01"`) и находят
   шлюз.
 - Команды: `wifi ssid <ssid>`, `wifi pass <pass>`, `wifi off`, `wifi` (статус);
   только на gateway. `sta_ip` в `/api/state` и на странице.
-- `PROTO_VERSION 3`; `WireStrip` = 12 байт (power/bri/rgb/`ble`/MAC ленты),
-  `StatusPayload` = 28 байт. JSON отдаёт `ble` и `bleMac` на ленту;
+- `PROTO_VERSION 4`, `STRIP_COUNT 4`; `WireStrip` = 12 байт
+  (power/bri/rgb/`ble`/MAC ленты), `StatusPayload` = 52 байта. JSON отдаёт
+  `ble` и `bleMac` на каждую из 4 лент узла;
   страница показывает `BLE 2/2` и бейджи.
 - BLE-скан: gateway `scan` → команда `CmdKind::Scan` всем online-узлам;
   узел отдаёт найденные LEDnetWF кадрами `MsgType::BleDevice`
   (`[FOUND] device <mac> <rssi> <name>`); MAC для UI разворачивается из LE.
-- MAC ленты: `node <id> mac <1|2> <mac>` → `MsgType::SetStripMac`;
-  `node <id> mac clear <1|2>` пишет `00:00:...`; `mac show` печатает кэш.
+- MAC ленты: `node <id> mac <1..4> <mac>` → `MsgType::SetStripMac`;
+  `node <id> mac clear <1..4>` пишет `00:00:...`; `mac show` печатает кэш.
+- NimBLE host: `include/nim_override.h` через `-include`/`-Iinclude` поднимает
+  `CONFIG_BT_NIMBLE_MAX_CONNECTIONS` с 3 до 4 (sdkconfig.h перетёр бы `-D`).
+  В boot-логе узла: `[BLE] strips=4, NimBLE max connections=4`.
 - ESP-NOW: кадры из callback складываются в очередь и разбираются в `loop()`;
   ACK + 3 ретрая по 80 мс; дедуп seq; `fw` санитизируется; JSON 6 КБ.
 - Веб-мастер: `esp_http_server`, `/`, `/api/state`, `/api/cmd` с токеном,
@@ -90,11 +94,10 @@
      сбросить устаревшие STA-креды.
   4. Проверять `esp_err_t` от `esp_wifi_set_channel()` при сканировании.
   5. `set_wifi.py`: читать до `connected`/`ERR`, проверять `ssid saved`/`pass saved`.
-- **P3:** поднять `PROTO_VERSION` до 2 (layout статуса изменился); NVS-пароль
-  plaintext; `/2` на странице жёстко; при дублях команды на узел без BLE
+- **P3:** NVS-пароль plaintext; при дублях команды на узел без BLE
   меняют только его логическое состояние.
 - Не сделано: WebSocket `/ws`, OTA, шифрование ESP-NOW, статический MAC fallback,
-  `mac clear N`/per-node MAC в UI, режим «один узел»/скрытие standby.
+  режим «один узел»/скрытие standby.
 
 ## Python и Qt
 
@@ -132,8 +135,9 @@
 
 - **main** — Qt-голос, анимации, PyInstaller, вкладка устройств, прошивка
   2.2.0/`PROTO_VERSION 3`; влито из `feat/qt-voice-animations` (fast-forward).
-  Ветка прошивки `fix/p2-proto` уже влита. Все три платы прошиты 2.2.0
-  (gateway + оба узла).
+  Поверх — 2.3.0-dev: 4 ленты, `PROTO_VERSION 4` (не релиз).
+  Все платы прошиты 2.2.0; gateway и node 1 уже перепрошиты 2.3.0-dev,
+  node 2 (COM6) ждёт подключения.
 - **v2.2.0** — тег на `main`, GitHub Release с ассетами
   `ledhub-2.2.0-{gateway,node}.zip` (SHA-256 в релиз-нотах):
   https://github.com/Immorphix/esp32-led-hub/releases/tag/v2.2.0
@@ -141,7 +145,7 @@
   2026-12-08 с ассетами `ledhub-2.1.0-{gateway,node}.zip` (SHA-256 в
   релиз-нотах). Те же архивы — в `dist/release`.
 - v2.0.0 — тег `eca49f7`, GitHub Release с gateway/node zip.
-- `README.md` — под 2.2.0: прошивка, provision, set_wifi, поиск IP,
+- `README.md` — под 2.3 (dev): прошивка, provision, set_wifi, поиск IP,
   веб-мастер, дубли/BLE-арбитраж, NVS-пароль, Qt-голос/анимации/устройства
   и сборка `.exe`.
 

@@ -97,7 +97,7 @@ function nodeCard(node){
   card.append(el('div','kv', 'fw ' + node.fw + '   uptime ' + node.uptime + ' c'));
   card.append(el('div','kv', 'status ' + (node.hasStatus ? ('свежий, ' + node.lastStatusAge + ' мс') : 'нет данных')));
   const bleCount = (node.strips || []).filter(s => s.ble).length;
-  card.append(el('div','kv', 'ESP-NOW online, BLE: ' + bleCount + '/2'));
+  card.append(el('div','kv', 'ESP-NOW online, BLE: ' + bleCount + '/' + (node.strips || []).length));
   const all = el('div','row');
   const glo = el('button','on','Весь узел Вкл'); glo.onclick = () => cmd({node:node.id, strip:0, action:'on'});
   const gff = el('button','off','Весь узел Выкл'); gff.onclick = () => cmd({node:node.id, strip:0, action:'off'});
