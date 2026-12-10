@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip("vosk")
 pytest.importorskip("pyaudio")
 
-import led_hub  # noqa: E402
+import legacy_led_hub as led_hub  # noqa: E402
 from ledhub.domain import scenes, strips  # noqa: E402
 
 
