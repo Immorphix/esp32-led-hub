@@ -21,7 +21,7 @@ DEFAULT_STRIP_STATES: list[dict[str, Any]] = [
     {"r": 255, "g": 190, "b": 110, "power": True, "bright": 100, "cct": 30},
     {"r": 255, "g": 190, "b": 110, "power": True, "bright": 100, "cct": 30},
 ]
-DEFAULT_STRIP_NAMES: list[str] = ["Коридор", "Комната"]
+DEFAULT_STRIP_NAMES: list[str] = ["Лента 1", "Лента 2"]
 DEFAULT_TARGET = 0
 DEFAULT_PORT: str | None = None
 DEFAULT_BAUD: int | None = None

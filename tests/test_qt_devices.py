@@ -43,7 +43,7 @@ def qapp():
 @pytest.fixture
 def tab(qapp, monkeypatch):
     monkeypatch.setattr(devices_module, "list_ports", lambda: [])
-    config = AppConfig(ble_names={"e4:98:bb:79:65:17": "Спальня"})
+    config = AppConfig(ble_names={"aa:bb:cc:dd:ee:01": "Тест"})
     link = FakeLink()
     app = LedHubApp(link, config)
     changes: list[bool] = []
@@ -61,7 +61,7 @@ def sample_status() -> dict:
                 "mac": "AA:AA:AA:AA:AA:01",
                 "online": True,
                 "strips": [
-                    {"id": 1, "ble": True, "bleMac": "E4:98:BB:79:65:17"},
+                    {"id": 1, "ble": True, "bleMac": "AA:BB:CC:DD:EE:01"},
                     {"id": 2, "ble": False, "bleMac": "00:00:00:00:00:00"},
                 ],
             },
@@ -70,7 +70,7 @@ def sample_status() -> dict:
                 "mac": "AA:AA:AA:AA:AA:02",
                 "online": False,
                 "strips": [
-                    {"id": 1, "ble": False, "bleMac": "E4:98:BB:3D:AF:AA"},
+                    {"id": 1, "ble": False, "bleMac": "AA:BB:CC:DD:EE:02"},
                     {"id": 2, "ble": False, "bleMac": "00:00:00:00:00:00"},
                 ],
             },
@@ -83,8 +83,8 @@ def test_table_from_status(tab):
     widget.update_status(sample_status())
     assert widget.device_table.rowCount() == 4
     assert [(slot.node, slot.strip) for slot in app.slots] == [(1, 1), (1, 2), (2, 1), (2, 2)]
-    assert widget.device_table.item(0, 0).text() == "Спальня"
-    assert widget.device_table.item(0, 1).text() == "e4:98:bb:79:65:17"
+    assert widget.device_table.item(0, 0).text() == "Тест"
+    assert widget.device_table.item(0, 1).text() == "aa:bb:cc:dd:ee:01"
     assert widget.device_table.item(0, 2).text() == "ONLINE"
     assert widget.device_table.item(1, 0).text() == "свободный слот"
     assert widget.device_table.item(1, 1).text() == "—"
@@ -97,8 +97,8 @@ def test_scan_dedup_and_commands(tab):
     widget, _app, link, _changes, _logs = tab
     widget.scan_ble()
     assert link.commands[-1] == "scan"
-    widget.add_found("E4:98:BB:79:65:17", -60, "LEDnet")
-    widget.add_found("e4:98:bb:79:65:17", -55, "LEDnet")
+    widget.add_found("AA:BB:CC:DD:EE:01", -60, "LEDnet")
+    widget.add_found("aa:bb:cc:dd:ee:01", -55, "LEDnet")
     assert widget.scan_list.count() == 1
     assert "-55" in widget.scan_list.item(0).text()
 
@@ -106,7 +106,7 @@ def test_scan_dedup_and_commands(tab):
     widget.device_table.selectRow(1)
     widget.scan_list.setCurrentRow(0)
     widget._assign_mac()
-    assert link.commands[-1] == "node 1 mac 2 e4:98:bb:79:65:17"
+    assert link.commands[-1] == "node 1 mac 2 aa:bb:cc:dd:ee:01"
 
     widget.device_table.selectRow(0)
     widget._clear_mac()
@@ -119,7 +119,7 @@ def test_save_device_name(tab):
     widget.device_table.selectRow(0)
     widget.device_name.setText("  Новое имя  ")
     widget._save_device_name()
-    assert app.config.ble_names["e4:98:bb:79:65:17"] == "Новое имя"
+    assert app.config.ble_names["aa:bb:cc:dd:ee:01"] == "Новое имя"
     assert changes
     assert widget.device_table.item(0, 0).text() == "Новое имя"
 
@@ -130,7 +130,7 @@ def test_manage_selected_sets_target(tab):
     widget.device_table.selectRow(0)
     widget._manage_selected()
     assert app.config.target == 1
-    assert app.config.target_mac == "e4:98:bb:79:65:17"
+    assert app.config.target_mac == "aa:bb:cc:dd:ee:01"
     assert changes
 
 

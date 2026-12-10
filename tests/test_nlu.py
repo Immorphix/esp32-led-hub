@@ -15,14 +15,14 @@ def test_normalize_text_strips_punctuation_and_yo():
 
 
 def test_word_stem_cuts_russian_endings():
-    assert nlu.word_stem("коридоре") == "коридор"
-    assert nlu.word_stem("спальни") == "спальн"
+    assert nlu.word_stem("зале") == "зал"
+    assert nlu.word_stem("кухни") == "кухн"
     assert nlu.word_stem("свет") == "свет"
 
 
 def test_name_matches_cases():
-    assert nlu.name_matches("коридор", "включи в коридоре")
-    assert not nlu.name_matches("коридор", "включи в спальне")
+    assert nlu.name_matches("зал", "включи в зале")
+    assert not nlu.name_matches("зал", "включи в кухне")
 
 
 def test_colors_in_by_root():
@@ -32,11 +32,11 @@ def test_colors_in_by_root():
 
 
 def test_gate_rejects_background_speech():
-    assert not nlu.looks_like_voice_command("как дела", ["коридор", "спальня"])
-    assert nlu.looks_like_voice_command("включи свет", ["коридор"])
-    assert nlu.looks_like_voice_command("коридор", ["коридор"])
-    assert not nlu.looks_like_voice_command("включи", ["коридор"], partial=True)
-    assert nlu.looks_like_voice_command("включи коридор", ["коридор"], partial=True)
+    assert not nlu.looks_like_voice_command("как дела", ["зал", "кухня"])
+    assert nlu.looks_like_voice_command("включи свет", ["зал"])
+    assert nlu.looks_like_voice_command("зал", ["зал"])
+    assert not nlu.looks_like_voice_command("включи", ["зал"], partial=True)
+    assert nlu.looks_like_voice_command("включи зал", ["зал"], partial=True)
 
 
 @pytest.mark.parametrize(
@@ -54,7 +54,7 @@ def test_gate_rejects_background_speech():
     ],
 )
 def test_parse_action_kinds(phrase, expected):
-    cmd = nlu.parse_command(phrase, ["коридор", "спальня"])
+    cmd = nlu.parse_command(phrase, ["зал", "кухня"])
     assert kinds(cmd) == expected
 
 
@@ -64,7 +64,7 @@ def test_parse_brightness_value():
 
 
 def test_parse_target_by_name_case():
-    cmd = nlu.parse_command("включи в коридоре красным", ["коридор", "спальня"])
+    cmd = nlu.parse_command("включи в зале красным", ["зал", "кухня"])
     assert cmd.target == 1
     assert kinds(cmd) == ["power_on", "color"]
 
@@ -75,7 +75,7 @@ def test_parse_target_ordinals():
 
 
 def test_parse_both_strips_when_two_names():
-    cmd = nlu.parse_command("коридор и спальня красным", ["коридор", "спальня"])
+    cmd = nlu.parse_command("зал и кухня красным", ["зал", "кухня"])
     assert cmd.target == 0
     assert cmd.matched_strips == (1, 2)
 
@@ -92,7 +92,7 @@ def test_parse_cycle_uses_second_color():
 
 
 def test_parse_ignores_background_phrase():
-    assert nlu.parse_command("как дела", ["коридор"]).is_empty
+    assert nlu.parse_command("как дела", ["зал"]).is_empty
 
 
 @pytest.mark.parametrize(
@@ -105,7 +105,7 @@ def test_parse_ignores_background_phrase():
 )
 def test_gate_accepts_fade_phrases(phrase, duration):
     """Гейт не должен отбрасывать фразы, которые parse_command разбирает как fade."""
-    names = ["коридор", "спальня"]
+    names = ["зал", "кухня"]
     assert nlu.looks_like_voice_command(phrase, names), phrase
     cmd = nlu.parse_command(phrase, names)
     assert kinds(cmd) == ["fade"], phrase
