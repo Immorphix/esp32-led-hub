@@ -10,7 +10,7 @@ import pytest
 pytest.importorskip("vosk")
 pytest.importorskip("pyaudio")
 
-import led_hub  # noqa: E402
+import legacy_led_hub as led_hub  # noqa: E402
 from ledhub.voice import nlu  # noqa: E402
 
 NAMES = ["коридор", "спальня"]
@@ -51,7 +51,7 @@ PHRASES = [
 ]
 
 
-# Намеренные расхождения со старым led_hub.py: его гейт не знает корней
+# Намеренные расхождения со старым Tk-клиентом: его гейт не знает корней
 # "затухан"/"затухн"/"потухн" и отбрасывает фразы, которые nlu.py разбирает.
 KNOWN_DIVERGENCES = {
     "затухание через две минуты": {
