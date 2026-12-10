@@ -1,7 +1,7 @@
 @echo off
 REM ============================================================
 REM  Build portable onedir exe for the Qt LED Hub
-REM  (PySide6 + Vosk). Run from D:\RGB.
+REM  (PySide6 + Vosk). Run from the repository root.
 REM ============================================================
 
 cd /d "%~dp0"

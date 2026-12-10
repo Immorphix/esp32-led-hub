@@ -3,8 +3,8 @@
 Управление BLE-лентами LEDnetWF через ESP32-S3: шлюз + узлы по ESP-NOW,
 веб-мастер на шлюзе и настольное приложение на PySide6.
 
-- **Шлюз** (`gateway`, COM7) — USB-протокол, SoftAP, ESP-NOW и веб-сервер.
-- **Узлы** (`node`, COM5/COM6) — BLE-ленты и ESP-NOW: до **четырёх** лент на узел.
+- **Шлюз** (`gateway`, COM3) — USB-протокол, SoftAP, ESP-NOW и веб-сервер. (пример, у вас может быть другой порт)
+- **Узлы** (`node`, COM4/COM5) — BLE-ленты и ESP-NOW: до **четырёх** лент на узел. (пример, у вас могут быть другие порты)
   Прошивка у всех узлов одинаковая, различается только `node_id` в NVS.
 - **Веб-мастер** — тёмная страница на `esp_http_server`, доступна по SoftAP
   `LED-Hub` и, если настроен Wi-Fi, по домашней сети.
@@ -35,11 +35,11 @@
 ## Архитектура
 
 ```text
-                 USB (COM7)                ESP-NOW (2.4 ГГц)
+                 USB (COM3)                ESP-NOW (2.4 ГГц)
   ПК ──────────────────────────── gateway ──────────────────── node 1 ── BLE ── лента 1..4
    │                               │  SoftAP LED-Hub                node 2 ── BLE ── лента 1..4
    │                               └─ HTTP /  (веб-мастер)
-   └─ python -m ledhub (COM7)
+   └─ python -m ledhub (COM3)
 ```
 
 - Шлюз и узлы общаются кадрами `version, type, node, seq, len, payload, CRC16`.
@@ -56,10 +56,10 @@
    python -m pip install -r requirements.txt
    ```
 
-2. Подключить шлюз по USB (COM7, CH343) и запустить:
+2. Подключить шлюз по USB (COM3, CH343) и запустить (пример, у вас может быть другой порт):
 
    ```powershell
-   cd D:\RGB
+   cd C:\esp32-led-hub
    python -m ledhub
    ```
 
@@ -115,7 +115,7 @@ pio run -e node
 
 ```powershell
 $env:PYTHONIOENCODING='utf-8'
-python -m esptool --chip esp32s3 --port COM7 --baud 115200 `
+python -m esptool --chip esp32s3 --port COM3 --baud 115200 `
   --before default-reset --after hard-reset write-flash -z `
   --flash-mode dio --flash-freq 80m --flash-size detect `
   0x0  .pio\build\gateway\bootloader.bin `
@@ -124,8 +124,8 @@ python -m esptool --chip esp32s3 --port COM7 --baud 115200 `
   0x20000 .pio\build\gateway\firmware.bin
 ```
 
-Для узлов те же адреса, но путь `.pio\build\node` и порт `COM5` или `COM6`:
-`--port COM5` вместо `--port COM7`, а в путях `.pio\build\gateway` → `.pio\build\node`.
+Для узлов те же адреса, но путь `.pio\build\node` и порт `COM4` или `COM5`:
+`--port COM4` вместо `--port COM3`, а в путях `.pio\build\gateway` → `.pio\build\node`.
 Готовые архивы `ledhub-2.2.0-gateway.zip` и `ledhub-2.2.0-node.zip` лежат
 в GitHub Releases (2.2.0) — внутри те же четыре `.bin` и адреса выше.
 Архивы 2.1.0 остаются в Releases для старых плат. Сборка 2.3 (4 ленты,
@@ -136,7 +136,7 @@ python -m esptool --chip esp32s3 --port COM7 --baud 115200 `
 Шлюз должен быть запитан, узлы — подключены по USB; `nodeid` — от 1 до 8.
 
 ```powershell
-python tools\provision.py --node COM5=1 --node COM6=2 --gateway COM7
+python tools\provision.py --node COM4=1 --node COM5=2 --gateway COM3
 ```
 
 Проверка: на шлюзе `nodes` — оба узла должны быть `ONLINE`.
@@ -149,18 +149,18 @@ python tools\provision.py --node COM5=1 --node COM6=2 --gateway COM7
 SSID и пароль вводятся локально; пароль не пишется в чат/логи:
 
 ```powershell
-python tools\set_wifi.py --port COM7 --ssid ИМЯ_СЕТИ
+python tools\set_wifi.py --port COM3 --ssid <SSID>
 ```
 
 Скрипт попросит пароль, отправит его в шлюз и покажет строку:
 
 ```text
-[WIFI] connected ssid=... ip=192.168.0.136 ch=11 rssi=-21
+[WIFI] connected ssid=<SSID> ip=192.168.1.50 ch=11
 ```
 
-Отключить Wi-Fi: `python tools\set_wifi.py --port COM7 --off` — шлюз
+Отключить Wi-Fi: `python tools\set_wifi.py --port COM3 --off` — шлюз
 отключается от роутера и остаётся в режиме SoftAP (`192.168.4.1`).
-Статус: `python tools\set_wifi.py --port COM7 --status`.
+Статус: `python tools\set_wifi.py --port COM3 --status`.
 
 ### Как найти адрес шлюза
 
@@ -227,7 +227,7 @@ nodeid N                            записать id узла в NVS (1..8)
 wifi ssid <ssid> / wifi pass <pw>   настройки STA (только шлюз)
 wifi / wifi off                     статус / отключить и стереть сеть
 scan                                BLE-скан на узлах, результаты [FOUND]
-node 1 mac 2 e4:98:bb:...           привязать MAC ленты 2 узла 1
+node 1 mac 2 aa:bb:cc:dd:ee:ff           привязать MAC ленты 2 узла 1
 node 1 mac clear 2                  забыть MAC ленты (узел отключит её)
 mac / mac 1 <mac>                   MAC локальных лент (на узле)
 info                                FW, чип, AP, STA IP, канал, heap

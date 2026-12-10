@@ -3,9 +3,9 @@
 
 Пароль вводится локально через getpass и в чат/логи не попадает.
 Пример:
-    python tools/set_wifi.py --port COM7
-    python tools/set_wifi.py --port COM7 --status
-    python tools/set_wifi.py --port COM7 --off
+    python tools/set_wifi.py --port COM3
+    python tools/set_wifi.py --port COM3 --status
+    python tools/set_wifi.py --port COM3 --off
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ def wait_connected(ser, timeout: float, seed: str = "") -> tuple[bool, str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="STA Wi-Fi для шлюза LED Hub")
-    parser.add_argument("--port", default="COM7")
+    parser.add_argument("--port", required=True, help="COM-порт шлюза, например COM3")
     parser.add_argument("--ssid", help="SSID 2.4 ГГц (иначе спросит)")
     parser.add_argument("--status", action="store_true", help="показать состояние STA")
     parser.add_argument("--off", action="store_true", help="отключить и стереть сеть")

@@ -29,7 +29,7 @@ except ImportError:
 CONFIG_FILE = "led_hub_config.json"
 VOSK_MODEL_PATH = "vosk-model-small-ru-0.22"
 
-# Принудительно задать порт можно переменной окружения LED_HUB_PORT (например, COM5).
+# Принудительно задать порт можно переменной окружения LED_HUB_PORT (например, COM4).
 FORCED_PORT = os.environ.get("LED_HUB_PORT", "").strip() or None
 
 # Скорости перебираются от максимальной к минимальной. Используется первая,
@@ -78,8 +78,8 @@ KNOWN_VIDS = {0x303A, 0x1A86, 0x10C4, 0x0403}
 
 # MAC-адреса BLE-лент LEDnetWF (совпадают с прошивкой firmware/led_hub/led_hub.ino).
 STRIP_MACS = [
-    "e4:98:bb:79:65:17",  # Лента #1
-    "e4:98:bb:3d:af:aa",  # Лента #2
+    "aa:bb:cc:dd:ee:01",  # Лента #1
+    "aa:bb:cc:dd:ee:02",  # Лента #2
 ]
 
 # ================= КЛАСС ДЛЯ ГОЛОСОВОГО ПОТОКА =================
@@ -209,7 +209,7 @@ class LEDHubGUI:
         
         # Названия лент: подписи в интерфейсе и голосовые триггеры.
         # Меняются на вкладке "Управление" и сохраняются в led_hub_config.json.
-        self.strip_names = ["Коридор", "Комната"]
+        self.strip_names = ["Лента 1", "Лента 2"]
 
         self.target_var = tk.IntVar(value=0)
         self.power_var = tk.BooleanVar(value=True)

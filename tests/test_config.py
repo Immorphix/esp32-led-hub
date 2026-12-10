@@ -12,7 +12,7 @@ def test_defaults_match_monolith():
     assert cfg.port is None
     assert cfg.baud is None
     assert cfg.target == 0
-    assert cfg.strip_names == ["Коридор", "Комната"]
+    assert cfg.strip_names == ["Лента 1", "Лента 2"]
     assert cfg.strip_states[0]["cct"] == 30
     assert cfg.strip_states[1]["power"] is True
     assert cfg.scenarios.motion.s1_color == (255, 0, 0)
@@ -41,8 +41,8 @@ def test_mapping_key_order_matches_old_save():
 
 
 def test_port_and_baud_validation():
-    cfg = config.AppConfig.from_mapping({"port": "  COM7  ", "baud": 921600})
-    assert cfg.port == "COM7"
+    cfg = config.AppConfig.from_mapping({"port": "  COM3  ", "baud": 921600})
+    assert cfg.port == "COM3"
     assert cfg.baud == 921600
 
     cfg = config.AppConfig.from_mapping({"port": "   ", "baud": 0})
@@ -52,19 +52,19 @@ def test_port_and_baud_validation():
 
 def test_target_mac_validation_and_round_trip():
     cfg = config.AppConfig.from_mapping(
-        {"target": 2, "target_mac": " E4:98:BB:79:65:17 "}
+        {"target": 2, "target_mac": " AA:BB:CC:DD:EE:01 "}
     )
     assert cfg.target == 2
-    assert cfg.target_mac == "e4:98:bb:79:65:17"
-    assert cfg.to_mapping()["target_mac"] == "e4:98:bb:79:65:17"
+    assert cfg.target_mac == "aa:bb:cc:dd:ee:01"
+    assert cfg.to_mapping()["target_mac"] == "aa:bb:cc:dd:ee:01"
 
     assert config.AppConfig.from_mapping({"target_mac": "zz"}).target_mac == ""
     assert config.AppConfig.from_mapping({}).target_mac == ""
 
 
 def test_names_are_cleaned_and_deduplicated():
-    cfg = config.AppConfig.from_mapping({"strip_names": ["  Коридор  ", "Комната"]})
-    assert cfg.strip_names == ["Коридор", "Комната"]
+    cfg = config.AppConfig.from_mapping({"strip_names": ["  Лента 1  ", "Лента 2"]})
+    assert cfg.strip_names == ["Лента 1", "Лента 2"]
 
     cfg = config.AppConfig.from_mapping({"strip_names": ["A", "a"]})
     assert cfg.strip_names == config.DEFAULT_STRIP_NAMES
@@ -121,10 +121,10 @@ def test_load_corrupted_file(tmp_path):
 
 def test_save_and_load(tmp_path):
     path = tmp_path / "cfg.json"
-    cfg = config.AppConfig(port="COM5", baud=2000000, target=2)
+    cfg = config.AppConfig(port="COM4", baud=2000000, target=2)
     config.save(cfg, path)
-    assert json.loads(path.read_text(encoding="utf-8"))["port"] == "COM5"
-    assert "Коридор" in path.read_text(encoding="utf-8")
+    assert json.loads(path.read_text(encoding="utf-8"))["port"] == "COM4"
+    assert "Лента 1" in path.read_text(encoding="utf-8")
     assert config.load(path) == cfg
 
 
@@ -136,10 +136,10 @@ def test_ble_names_are_cleaned():
     cfg = config.AppConfig.from_mapping(
         {
             "ble_names": {
-                " E4:98:BB:79:65:17 ": "  Спальня  ",
+                " AA:BB:CC:DD:EE:01 ": "  Тест  ",
                 "bad": "x",
-                "e4:98:bb:3d:af:aa": "",
+                "aa:bb:cc:dd:ee:02": "",
             }
         }
     )
-    assert cfg.ble_names == {"e4:98:bb:79:65:17": "Спальня"}
+    assert cfg.ble_names == {"aa:bb:cc:dd:ee:01": "Тест"}

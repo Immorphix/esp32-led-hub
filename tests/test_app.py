@@ -52,14 +52,14 @@ def test_brightness_is_clamped():
 
 def test_voice_command_routes_to_strip():
     app, sender = make_app()
-    cmd = nlu.parse_command("включи первую красным", ["коридор", "спальня"])
+    cmd = nlu.parse_command("включи первую красным", ["зал", "кухня"])
     app.apply_voice(cmd)
     assert sender.commands == ["1 on", "1 rgb 255 0 0"]
 
 
 def test_voice_command_both_strips():
     app, sender = make_app()
-    cmd = nlu.parse_command("коридор и спальня синим", ["коридор", "спальня"])
+    cmd = nlu.parse_command("зал и кухня синим", ["зал", "кухня"])
     app.apply_voice(cmd)
     assert sender.commands == ["1 rgb 0 0 255", "2 rgb 0 0 255"]
 
@@ -102,7 +102,7 @@ def test_snapshot_keeps_state():
 def test_voice_animations_go_to_handler():
     app, sender = make_app()
     calls = []
-    cmd = nlu.parse_command("затухни через 2 секунды", ["коридор", "спальня"])
+    cmd = nlu.parse_command("затухни через 2 секунды", ["зал", "кухня"])
     assert [action.kind for action in cmd.actions] == ["fade"]
     app.apply_voice(
         cmd,
@@ -116,7 +116,7 @@ def test_voice_animations_go_to_handler():
 def test_voice_cycle_goes_to_handler():
     app, sender = make_app()
     calls = []
-    cmd = nlu.parse_command("перелив", ["коридор", "спальня"])
+    cmd = nlu.parse_command("перелив", ["зал", "кухня"])
     assert [action.kind for action in cmd.actions] == ["cycle"]
     app.apply_voice(cmd, animation_handler=lambda _target, action: calls.append(action.kind) or True)
     assert calls == ["cycle"]
@@ -124,9 +124,9 @@ def test_voice_cycle_goes_to_handler():
 
 
 def test_snapshot_keeps_ble_names():
-    config = AppConfig(ble_names={"e4:98:bb:79:65:17": "Спальня"})
+    config = AppConfig(ble_names={"aa:bb:cc:dd:ee:01": "Тест"})
     app, _ = make_app(config)
-    assert app.snapshot().ble_names == {"e4:98:bb:79:65:17": "Спальня"}
+    assert app.snapshot().ble_names == {"aa:bb:cc:dd:ee:01": "Тест"}
 
 
 def sample_nodes() -> list[dict]:
@@ -139,7 +139,7 @@ def sample_nodes() -> list[dict]:
                 {
                     "id": 1,
                     "ble": True,
-                    "bleMac": "E4:98:BB:79:65:17",
+                    "bleMac": "AA:BB:CC:DD:EE:01",
                     "power": True,
                     "bright": 40,
                     "r": 10,
@@ -154,7 +154,7 @@ def sample_nodes() -> list[dict]:
             "mac": "AA:AA:AA:AA:AA:02",
             "online": False,
             "strips": [
-                {"id": 1, "ble": True, "bleMac": "E4:98:BB:3D:AF:AA"},
+                {"id": 1, "ble": True, "bleMac": "AA:BB:CC:DD:EE:02"},
                 {"id": 2, "ble": False, "bleMac": "00:00:00:00:00:00"},
             ],
         },
@@ -165,7 +165,7 @@ def test_update_nodes_builds_slots_and_prefix():
     app, _sender = make_app()
     app.update_nodes(sample_nodes())
     assert [(slot.node, slot.strip) for slot in app.slots] == [(1, 1), (1, 2), (2, 1), (2, 2)]
-    assert app.slots[0].mac == "e4:98:bb:79:65:17"
+    assert app.slots[0].mac == "aa:bb:cc:dd:ee:01"
     assert app.slots[0].online is True
     assert app.slots[2].online is False
     assert app.target_prefix(1) == "node 1 1 "
@@ -199,7 +199,7 @@ def test_all_strips_use_every_slot():
 
 
 def test_update_nodes_restores_target_by_mac():
-    config = AppConfig(target_mac="e4:98:bb:3d:af:aa")
+    config = AppConfig(target_mac="aa:bb:cc:dd:ee:02")
     app, _ = make_app(config)
     app.update_nodes(sample_nodes())
     assert app.config.target == 3

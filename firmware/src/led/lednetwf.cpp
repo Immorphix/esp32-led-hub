@@ -34,10 +34,10 @@ constexpr uint32_t kBootScanDurationMs = 6000;
 constexpr uint32_t kConnectTimeoutMs = 3000;
 constexpr int kFoundMax = 12;
 
-// Дефолтные MAC лент: первые две — стендовые, остальные слоты свободны.
+// Дефолтные MAC лент: все слоты свободны, MAC назначается в UI или командой mac.
 const char* const kMacDefaults[kStripCount] = {
-    "e4:98:bb:79:65:17",
-    "e4:98:bb:3d:af:aa",
+    "00:00:00:00:00:00",
+    "00:00:00:00:00:00",
     "00:00:00:00:00:00",
     "00:00:00:00:00:00",
 };
@@ -56,8 +56,8 @@ Preferences g_prefs;
 StripState g_strips[kStripCount];
 
 char g_macs[kStripCount][18] = {
-    "e4:98:bb:79:65:17",
-    "e4:98:bb:3d:af:aa",
+    "00:00:00:00:00:00",
+    "00:00:00:00:00:00",
     "00:00:00:00:00:00",
     "00:00:00:00:00:00",
 };

@@ -22,11 +22,11 @@ public:
     // Регулярная работа: сканирование, переподключение, проверка связи.
     void loop();
 
-    // MAC ленты: "AA:BB:CC:DD:EE:FF". strip 1..2.
+    // MAC ленты: "AA:BB:CC:DD:EE:FF". strip 1..STRIP_COUNT.
     bool setMac(int strip, const char* mac);
     void getMac(int strip, char* out, size_t cap) const;
 
-    // Команды. strip 1..2; 0 = применить к обеим.
+    // Команды. strip 1..STRIP_COUNT; 0 = применить к обеим.
     void setPower(int strip, bool on);
     void setRgb(int strip, Rgb rgb);
     void setBright(int strip, uint8_t bright);
@@ -50,8 +50,8 @@ public:
     // Забыть MAC ленты (00:00:...): лента отключается.
     bool clearMac(int strip);
 
-    StripState& state(int strip);              // 1..2
-    const StripState& state(int strip) const;  // 1..2
+    StripState& state(int strip);              // 1..4
+    const StripState& state(int strip) const;  // 1..4
 };
 
 }  // namespace ledhub
