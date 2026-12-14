@@ -413,16 +413,20 @@ void startSta() {
     ensureAp();
     WiFi.setAutoReconnect(true);
     WiFi.disconnect();
-    if (WiFi.begin(g_wifiSsid, g_wifiPass) == WL_CONNECT_FAILED) {
+    const wl_status_t status = WiFi.begin(g_wifiSsid, g_wifiPass);
+    if (status == WL_CONNECT_FAILED) {
         Serial.println("[WIFI] begin failed");
         return;
     }
-    Serial.printf("[WIFI] connecting to %s\n", g_wifiSsid);
+    Serial.printf("[WIFI] connecting to %s (status=%d)\n", g_wifiSsid,
+                  static_cast<int>(status));
 }
 
 void stopSta() {
     WiFi.setAutoReconnect(false);
-    WiFi.disconnect(true, true);  // выключить STA и стереть сохранённую сеть
+    if (!WiFi.disconnect(true, true)) {  // выключить STA и стереть сохранённую сеть
+        Serial.println("[WIFI] disconnect failed");
+    }
     WiFi.mode(WIFI_AP);
     ensureAp();
     const esp_err_t err = esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE);

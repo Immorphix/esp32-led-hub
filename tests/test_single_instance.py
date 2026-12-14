@@ -19,16 +19,17 @@ def qapp():
     yield app
 
 
-def test_second_instance_is_rejected(qapp):
+def test_second_instance_is_rejected(qapp, tmp_path):
     from ledhub.__main__ import acquire_instance_lock
 
-    first = acquire_instance_lock()
+    lock_path = tmp_path / "ledhub-test.lock"
+    first = acquire_instance_lock(lock_path)
     assert first is not None
     try:
-        assert acquire_instance_lock() is None
+        assert acquire_instance_lock(lock_path) is None
     finally:
         first.unlock()
 
-    again = acquire_instance_lock()
+    again = acquire_instance_lock(lock_path)
     assert again is not None
     again.unlock()

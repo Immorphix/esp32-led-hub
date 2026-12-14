@@ -14,10 +14,14 @@ from .ui.qt.style import build_qss
 LOCK_NAME = "ledhub-app.lock"
 
 
-def acquire_instance_lock() -> QLockFile | None:
+def acquire_instance_lock(
+    path: str | os.PathLike[str] | None = None,
+) -> QLockFile | None:
     """Один экземпляр: второй процесс не должен дёргать тот же COM-порт."""
-    base = QStandardPaths.writableLocation(QStandardPaths.TempLocation)
-    lock = QLockFile(os.path.join(base, LOCK_NAME))
+    if path is None:
+        base = QStandardPaths.writableLocation(QStandardPaths.TempLocation)
+        path = os.path.join(base, LOCK_NAME)
+    lock = QLockFile(str(path))
     lock.setStaleLockTime(30_000)
     if lock.tryLock(100):
         return lock

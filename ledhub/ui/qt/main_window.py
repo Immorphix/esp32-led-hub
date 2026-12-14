@@ -7,8 +7,15 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QMainWindow, QTabWidget
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PySide6.QtWidgets import (
+    QApplication,
+    QMainWindow,
+    QMenu,
+    QSystemTrayIcon,
+    QTabWidget,
+)
 
 from ... import config
 from ...app import LedHubApp
@@ -32,6 +39,8 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("ESP32-S3 LED Hub")
         self.resize(820, 700)
+        self._force_quit = False
+        self.tray: QSystemTrayIcon | None = None
         self._config_path = Path(config_path)
         cfg = config.load(self._config_path)
 
@@ -56,6 +65,7 @@ class MainWindow(QMainWindow):
         )
 
         self._build()
+        self._build_tray()
         self._connect()
         if start_link:
             self.link.start()
@@ -224,8 +234,66 @@ class MainWindow(QMainWindow):
         self._append_log("Ночной режим включён")
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt API
+        if self.tray is not None and not self._force_quit:
+            event.ignore()
+            self.hide()
+            self.tray.showMessage(
+                "ESP32-S3 LED Hub",
+                "Свернуто в трей",
+                QSystemTrayIcon.MessageIcon.Information,
+                2000,
+            )
+            return
         self.animations.cancel()
         self.voice.stop()
         self._save_config()
         self.link.stop()
         super().closeEvent(event)
+
+    # ---------- системный трей ----------
+
+    def _build_tray(self) -> None:
+        if QApplication.platformName() == "offscreen":
+            return
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        tray = QSystemTrayIcon(self._tray_icon(), self)
+        tray.setToolTip("ESP32-S3 LED Hub")
+        menu = QMenu(self)
+        menu.addAction("Открыть", self._restore_from_tray)
+        menu.addSeparator()
+        menu.addAction("Выход", self._quit_from_tray)
+        tray.setContextMenu(menu)
+        tray.activated.connect(self._on_tray_activated)
+        tray.show()
+        self.tray = tray
+
+    def _tray_icon(self) -> QIcon:
+        pixmap = QPixmap(64, 64)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#ffbe6e"))
+        painter.drawEllipse(8, 8, 48, 48)
+        painter.setBrush(QColor("#1e1e1e"))
+        painter.drawEllipse(22, 22, 20, 20)
+        painter.end()
+        return QIcon(pixmap)
+
+    def _on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
+        if reason in (
+            QSystemTrayIcon.ActivationReason.Trigger,
+            QSystemTrayIcon.ActivationReason.DoubleClick,
+        ):
+            self._restore_from_tray()
+
+    def _restore_from_tray(self) -> None:
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def _quit_from_tray(self) -> None:
+        self._force_quit = True
+        self.close()
+        QApplication.quit()
