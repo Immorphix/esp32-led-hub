@@ -24,5 +24,7 @@ def qapp():
 def test_tray_icon_renders_and_is_skipped_offscreen(qapp, tmp_path):
     window = MainWindow(config_path=tmp_path / "cfg.json", start_link=False)
     assert not window._tray_icon().isNull()
-    assert window.tray is None
+    if QApplication.platformName() == "offscreen":
+        assert window.tray is None
+    window._force_quit = True
     window.close()
