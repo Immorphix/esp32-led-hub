@@ -27,7 +27,6 @@ enum class SerialKind {
     Scan,
     MacShow,
     MacSet,
-    MacReset,
     MacClear,
     Reboot,
     Help,

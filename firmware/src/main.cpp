@@ -379,13 +379,6 @@ void handleLocalSerial(const SerialCommand& cmd) {
             }
             break;
         }
-        case SerialKind::MacReset: {
-            char mac[18];
-            g_strips.getMac(1, mac, sizeof(mac));
-            Serial.printf("[MAC] reset #1=%s #2=%s\n", mac, mac);
-            Serial.println("[OK] mac reset");
-            break;
-        }
         case SerialKind::ModeToggle:
         case SerialKind::ModeAlt:
         case SerialKind::ModeStd:

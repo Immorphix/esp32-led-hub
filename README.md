@@ -12,7 +12,7 @@
   `dist\LED_Hub\LED_Hub.exe`; работает по USB без сети.
 
 Последний релиз — **2.5.0** (PROTO 4, до 4 BLE-лент на узел).
-В `main` сейчас **2.5.3**.
+В `main` сейчас **2.5.4**.
 
 Что нового — в
 [GitHub Releases](https://github.com/Immorphix/esp32-led-hub/releases/tag/v2.5.0).

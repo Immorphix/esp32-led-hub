@@ -287,8 +287,6 @@ bool parse_serial_line(const char* line, SerialCommand& out) {
         out.kind = SerialKind::Scan;
     } else if (equals(p, "mac") || equals(p, "mac show")) {
         out.kind = SerialKind::MacShow;
-    } else if (equals(p, "mac reset")) {
-        out.kind = SerialKind::MacReset;
     } else if (starts_with(p, "mac clear ")) {
         const char* arg = p + 10;
         const int slot = std::atoi(arg);
