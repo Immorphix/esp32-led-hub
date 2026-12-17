@@ -384,9 +384,12 @@ bool routeCommand(uint8_t nodeId, const CommandPayload& cmd) {
 bool routeByStrip(int strip, CommandPayload cmd) {
     cmd.strip = 0;
     if (strip == 0) {
-        const bool first = routeCommand(1, cmd);
-        const bool second = routeCommand(2, cmd);
-        return first || second;
+        bool anySent = false;
+        for (const NodeInfo& node : g_registry) {
+            if (!node.online) continue;
+            if (routeCommand(node.id, cmd)) anySent = true;
+        }
+        return anySent;
     }
     return routeCommand(static_cast<uint8_t>(strip), cmd);
 }
