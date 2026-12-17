@@ -65,9 +65,6 @@ class OnlineState:
     strip1: bool = False
     strip2: bool = False
 
-    def as_list(self) -> list[bool]:
-        return [self.strip1, self.strip2]
-
     def set(self, index: int, value: bool) -> None:
         if index == 1:
             self.strip1 = value
@@ -76,20 +73,13 @@ class OnlineState:
 
 
 class LedHubApp:
-    def __init__(
-        self,
-        sender: Sender,
-        config: AppConfig | None = None,
-        log: Callable[[str], None] | None = None,
-    ) -> None:
+    def __init__(self, sender: Sender, config: AppConfig | None = None) -> None:
         self.sender = sender
         self.config = config or AppConfig()
-        self.log = log or (lambda _message: None)
         self.strips: list[strips.StripState] = [
             strips.StripState.from_dict(state) for state in self.config.strip_states
         ]
         self.online = OnlineState()
-        self.last_command = ""
         self.slots: list[StripSlot] = []
 
     # ---------- базовые команды ----------
@@ -223,7 +213,6 @@ class LedHubApp:
         animation_handler: Callable[[int, nlu.Action], bool] | None = None,
     ) -> bool:
         """Применяет команду; fade/cycle можно отдать UI-таймеру."""
-        self.last_command = command.text
         ok = True
         for action in command.actions:
             if animation_handler is not None and action.kind in ("fade", "cycle"):

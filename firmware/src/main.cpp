@@ -35,7 +35,6 @@ uint16_t g_seq = 0;
 uint32_t g_baud = DEFAULT_BAUD;
 char g_line[160];
 size_t g_lineLen = 0;
-bool g_stripOnline[STRIP_COUNT] = {};
 
 // Кадры из ESP-NOW callback складываем в очередь: реестр и BLE трогаем
 // только из loop(), иначе гонка с Wi-Fi задачей.
@@ -1043,9 +1042,6 @@ void loop() {
     while (g_strips.popFound(found)) {
         sendBleDevice(found);
     }
-    for (int index = 1; index <= STRIP_COUNT; ++index) {
-        g_stripOnline[index - 1] = g_strips.isOnline(index);
-    }
     if (millis() - g_lastStatusMs > STATUS_REPORT_INTERVAL_MS) {
         sendStatusToMaster();
     }
@@ -1062,11 +1058,6 @@ void loop() {
             Serial.printf("[WIFI] status=%d\n", static_cast<int>(wifiStatus));
         }
     }
-    for (int index = 1; index <= STRIP_COUNT; ++index) {
-        NodeInfo* node = g_registry.byId(static_cast<uint8_t>(index));
-        g_stripOnline[index - 1] = node != nullptr && node->online;
-    }
-
     static uint32_t lastSnapshotMs = 0;
     if (millis() - lastSnapshotMs >= WEB_STATUS_REFRESH_MS) {
         lastSnapshotMs = millis();

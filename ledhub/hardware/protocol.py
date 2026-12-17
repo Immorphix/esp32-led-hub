@@ -8,8 +8,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-RGB = tuple[int, int, int]
-
 STATUS_PREFIX = "[STATUS]"
 STATUS_ONLINE_1 = "#1: ONLINE"
 STATUS_ONLINE_2 = "#2: ONLINE"
@@ -33,26 +31,6 @@ class BoardEvent:
     name: str = ""
     strip1_online: bool = False
     strip2_online: bool = False
-
-
-def scale_channels(rgb: RGB, brightness: int) -> RGB:
-    """Каналы, умноженные на яркость в процентах (как в прошивке и старом UI)."""
-    brightness = max(0, min(100, int(brightness)))
-    return tuple(int(channel * brightness / 100.0) for channel in rgb)  # type: ignore[return-value]
-
-
-def format_power(prefix: str, on: bool) -> str:
-    return f"{prefix}{'on' if on else 'off'}"
-
-
-def format_rgb(prefix: str, rgb: RGB, brightness: int = 100) -> str:
-    r, g, b = scale_channels(rgb, brightness)
-    return f"{prefix}rgb {r} {g} {b}"
-
-
-def needs_board_log(line: str) -> bool:
-    """Старый код писал каждую непустую строку кроме [STATUS] в BOARD-лог."""
-    return bool(line.strip()) and not line.startswith(STATUS_PREFIX)
 
 
 def parse_line(line: str) -> tuple[BoardEvent, ...]:

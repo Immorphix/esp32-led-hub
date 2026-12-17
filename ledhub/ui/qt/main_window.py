@@ -53,7 +53,7 @@ class MainWindow(QMainWindow):
             last_baud=cfg.baud,
             logger=self.bridge.on_log,
         )
-        self.app = LedHubApp(self.link, cfg, log=self._append_log)
+        self.app = LedHubApp(self.link, cfg)
         self._night_active = False
         self._last_voice_ts = 0.0
         self.animations = AnimationController(self.app, self)

@@ -332,60 +332,6 @@ bool parse_serial_line(const char* line, SerialCommand& out) {
     return true;
 }
 
-void format_status(char* out, size_t cap,
-                   const StripState* strips, const bool* online,
-                   const char* mode, int rssi1, int rssi2) {
-    if (out == nullptr || cap == 0) return;
-    const char* proto = (mode != nullptr) ? mode : "STD";
-    const int bright1 = (strips != nullptr) ? strips[0].bright : 0;
-    const int bright2 = (strips != nullptr) ? strips[1].bright : 0;
-    std::snprintf(out, cap,
-                  "[STATUS] Лента #1: %s | Лента #2: %s | Протокол: %s | "
-                  "RSSI: %d/%d | Яркость: %d%%/%d%%",
-                  (online != nullptr && online[0]) ? "ONLINE" : "OFFLINE",
-                  (online != nullptr && online[1]) ? "ONLINE" : "OFFLINE",
-                  proto, rssi1, rssi2, bright1, bright2);
-}
-
-void format_status_json(char* out, size_t cap,
-                        const StripState* strips, const bool* online,
-                        uint32_t baud, uint32_t uptimeMs, uint32_t heap,
-                        const char* mode) {
-    if (out == nullptr || cap == 0) return;
-    const char* mode_str = (mode != nullptr) ? mode : "ALT";
-
-    // В сигнатуре нет MAC и RSSI: подставляем нейтральные значения,
-    // чтобы сохранить прежнюю форму JSON для веб-интерфейса.
-    int n = std::snprintf(out, cap,
-                          "{\"type\":\"status\",\"fw\":\"%s\",\"mode\":\"%s\","
-                          "\"baud\":%lu,\"uptime\":%lu,\"heap\":%lu,\"strips\":[",
-                          FW_VERSION, mode_str,
-                          static_cast<unsigned long>(baud),
-                          static_cast<unsigned long>(uptimeMs / 1000u),
-                          static_cast<unsigned long>(heap));
-    size_t used = written_len(n, cap);
-
-    const StripState empty{};
-    for (int i = 0; i < 2; ++i) {
-        const StripState& s = (strips != nullptr) ? strips[i] : empty;
-        const bool is_online = (online != nullptr && online[i]);
-        n = std::snprintf(out + used, cap - used,
-                          "%s{\"id\":%d,\"mac\":\"\",\"online\":%s,\"rssi\":0,"
-                          "\"power\":%s,\"r\":%u,\"g\":%u,\"b\":%u,\"bright\":%u}",
-                          (i == 0) ? "" : ",",
-                          i + 1,
-                          is_online ? "true" : "false",
-                          s.power ? "true" : "false",
-                          static_cast<unsigned>(s.rgb.r),
-                          static_cast<unsigned>(s.rgb.g),
-                          static_cast<unsigned>(s.rgb.b),
-                          static_cast<unsigned>(s.bright));
-        used += written_len(n, cap - used);
-    }
-
-    std::snprintf(out + used, cap - used, "]}");
-}
-
 void format_gateway_status_json(char* out, size_t cap, const NodeRegistry& registry,
                                 uint32_t baud, uint32_t nowMs, uint32_t heap,
                                 const char* mode, const char* staIp) {

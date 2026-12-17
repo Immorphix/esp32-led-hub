@@ -700,22 +700,6 @@ bool LedNetWf::isOnline(int strip) const {
     return idx >= 0 && g_online[idx].load();
 }
 
-int LedNetWf::rssi(int strip) const {
-    int idx = stripIndex(strip);
-    if (idx < 0) return -127;
-
-    NimBLEClient* client = g_clients[idx];
-    return (client != nullptr && client->isConnected()) ? client->getRssi() : -127;
-}
-
-int LedNetWf::connectedCount() const {
-    int count = 0;
-    for (int i = 0; i < kStripCount; i++) {
-        if (g_online[i].load()) count++;
-    }
-    return count;
-}
-
 void LedNetWf::requestScan(uint32_t durationMs) {
     if (g_scan == nullptr) return;
 

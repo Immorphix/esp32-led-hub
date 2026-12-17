@@ -12,6 +12,8 @@
   `dist\LED_Hub\LED_Hub.exe`; работает по USB без сети.
 
 Последний релиз — **2.5.0** (PROTO 4, до 4 BLE-лент на узел).
+В `main` сейчас **2.5.1**.
+
 Что нового — в
 [GitHub Releases](https://github.com/Immorphix/esp32-led-hub/releases/tag/v2.5.0).
 
@@ -250,7 +252,7 @@ ledhub/                 Python-ядро и Qt-оболочка
 firmware/src/           прошивка gateway/node (PlatformIO)
   proto/ net/ led/ web/
 tools/                  provision.py, set_wifi.py
-tests/                  172 тестов (pytest), включая offscreen Qt и устройства
+tests/                  169 тестов (pytest), включая offscreen Qt и устройства
 run_ledhub.py           точка входа для PyInstaller
 LED_Hub.spec            onedir-сборка Qt + Vosk
 ```

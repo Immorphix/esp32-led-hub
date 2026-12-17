@@ -67,7 +67,7 @@ def test_voice_command_both_strips():
 def test_status_event_updates_online():
     app, _ = make_app()
     app.handle_event(BoardEvent("status", strip1_online=True, strip2_online=False))
-    assert app.online.as_list() == [True, False]
+    assert [app.online.strip1, app.online.strip2] == [True, False]
 
 
 def test_button_events_update_power():

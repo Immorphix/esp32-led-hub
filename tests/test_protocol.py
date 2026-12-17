@@ -104,9 +104,3 @@ def test_parse_line_matches_old(line, monkeypatch):
     fake = FakeGUI()
     fake.parse_line(line)
     assert new_events(line) == old_events(fake), f"line={line!r}"
-
-
-def test_scale_and_format():
-    assert protocol.scale_channels((255, 128, 0), 50) == (127, 64, 0)
-    assert protocol.format_power("1 ", True) == "1 on"
-    assert protocol.format_rgb("", (255, 100, 0), 50) == "rgb 127 50 0"

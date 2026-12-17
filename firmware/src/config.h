@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-#define FW_VERSION "2.5.0"
+#define FW_VERSION "2.5.1"
 #define PROTO_VERSION 4
 
 // Роли: ровно одна на сборку.
@@ -21,7 +21,6 @@ constexpr int BUTTON_PIN = 4;         // INPUT_PULLUP, LOW = нажата
 
 // UART
 constexpr uint32_t DEFAULT_BAUD = 115200;
-constexpr uint32_t NEGOTIATED_BAUD = 921600;
 constexpr uint32_t MAX_BAUD = 2000000;
 
 // Параметры BLE-лент

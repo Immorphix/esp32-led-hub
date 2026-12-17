@@ -35,8 +35,6 @@ public:
     void applyState(int strip);
 
     bool isOnline(int strip) const;
-    int rssi(int strip) const;
-    int connectedCount() const;
 
     // Принудительный рескан.
     void requestScan(uint32_t durationMs = 3000);

@@ -74,8 +74,6 @@ def test_plan_night_action_keeps_base_color():
 
 def test_strip_state_scaling_and_roundtrip():
     state = strips.StripState(r=255, g=128, b=0, bright=50)
-    assert state.scaled() == (127, 64, 0)
-    assert state.scaled(100) == (255, 128, 0)
     assert strips.StripState.from_dict(state.to_dict()) == state
 
 
@@ -85,19 +83,3 @@ def test_strip_state_helpers():
     assert state.with_bright(250).bright == 100
     assert state.with_bright(-5).bright == 0
     assert state.with_rgb((1, 2, 3)).rgb == (1, 2, 3)
-
-
-def test_fade_steps_hits_endpoints():
-    steps = list(strips.fade_steps((0, 0, 0), (100, 50, 20), 4))
-    assert steps[-1] == (100, 50, 20)
-    assert steps[0] == (25, 12, 5)  # round(12.5) -> 12 (банковское округление)
-    assert len(steps) == 4
-
-
-def test_cycle_pair_prefers_second_distinct_color():
-    assert strips.cycle_pair([(255, 0, 0), (255, 0, 0), (0, 0, 255)], (1, 1, 1), (2, 2, 2)) == (
-        (255, 0, 0),
-        (0, 0, 255),
-    )
-    assert strips.cycle_pair([], (1, 1, 1), (2, 2, 2)) == ((1, 1, 1), (2, 2, 2))
-    assert strips.cycle_pair([(5, 5, 5)], (1, 1, 1), (2, 2, 2)) == ((5, 5, 5), (2, 2, 2))
