@@ -3,15 +3,15 @@
 Управление BLE-лентами LEDnetWF через ESP32-S3: шлюз + узлы по ESP-NOW,
 веб-мастер на шлюзе и настольное приложение на PySide6.
 
-- **Шлюз** (`gateway`, COM3) — USB-протокол, SoftAP, ESP-NOW и веб-сервер. (пример, у вас может быть другой порт)
-- **Узлы** (`node`, COM4/COM5) — BLE-ленты и ESP-NOW: до **четырёх** лент на узел. (пример, у вас могут быть другие порты)
+- **Шлюз** (`gateway`, COM(N)) — USB-протокол, SoftAP, ESP-NOW и веб-сервер. (пример, у вас может быть другой порт)
+- **Узлы** (`node`, COM(N)/COM(N)) — BLE-ленты и ESP-NOW: до **четырёх** лент на узел. (пример, у вас могут быть другие порты)
   Прошивка у всех узлов одинаковая, различается только `node_id` в NVS.
 - **Веб-мастер** — тёмная страница на `esp_http_server`, доступна по SoftAP
   `LED-Hub` и, если настроен Wi-Fi, по домашней сети.
 - **Приложение** — `python -m ledhub` (PySide6) или готовый
   `dist\LED_Hub\LED_Hub.exe`; работает по USB без сети.
 
-Последний релиз — **2.2.0** (PROTO 3, две ленты). В `main` сейчас **2.4.8**:
+Последний релиз — **2.2.0** (PROTO 3, две ленты). В `main` сейчас **2.4.9**:
 до 4 BLE-лент на узел и `PROTO_VERSION 4`; релиз ещё не выпущен.
 
 Что нового в 2.2.0 — в
@@ -35,11 +35,11 @@
 ## Архитектура
 
 ```text
-                 USB (COM3)                ESP-NOW (2.4 ГГц)
+                 USB (COM(N))             ESP-NOW (2.4 ГГц)
   ПК ──────────────────────────── gateway ──────────────────── node 1 ── BLE ── лента 1..4
    │                               │  SoftAP LED-Hub                node 2 ── BLE ── лента 1..4
    │                               └─ HTTP /  (веб-мастер)
-   └─ python -m ledhub (COM3)
+   └─ python -m ledhub (COM(N))
 ```
 
 - Шлюз и узлы общаются кадрами `version, type, node, seq, len, payload, CRC16`.
@@ -56,7 +56,7 @@
    python -m pip install -r requirements.txt
    ```
 
-2. Подключить шлюз по USB (COM3, CH343) и запустить (пример, у вас может быть другой порт):
+2. Подключить шлюз по USB (COM(N), CH343) и запустить (пример, у вас может быть другой порт):
 
    ```powershell
    cd C:\esp32-led-hub
@@ -120,7 +120,7 @@ pio run -e node
 
 ```powershell
 $env:PYTHONIOENCODING='utf-8'
-python -m esptool --chip esp32s3 --port COM3 --baud 115200 `
+python -m esptool --chip esp32s3 --port COM(N) --baud 115200 `
   --before default-reset --after hard-reset write-flash -z `
   --flash-mode dio --flash-freq 80m --flash-size detect `
   0x0  .pio\build\gateway\bootloader.bin `
@@ -129,8 +129,8 @@ python -m esptool --chip esp32s3 --port COM3 --baud 115200 `
   0x20000 .pio\build\gateway\firmware.bin
 ```
 
-Для узлов те же адреса, но путь `.pio\build\node` и порт `COM4` или `COM5`:
-`--port COM4` вместо `--port COM3`, а в путях `.pio\build\gateway` → `.pio\build\node`.
+Для узлов те же адреса, но путь `.pio\build\node` и порт `COM(N)` или `COM(N)`:
+`--port COM(N)` вместо `--port COM(N)`, а в путях `.pio\build\gateway` → `.pio\build\node`.
 Готовые архивы `ledhub-2.2.0-gateway.zip` и `ledhub-2.2.0-node.zip` лежат
 в GitHub Releases (2.2.0) — внутри те же четыре `.bin` и адреса выше.
 Архивы 2.1.0 остаются в Releases для старых плат. Сборка 2.3 (4 ленты,
@@ -141,7 +141,7 @@ python -m esptool --chip esp32s3 --port COM3 --baud 115200 `
 Шлюз должен быть запитан, узлы — подключены по USB; `nodeid` — от 1 до 8.
 
 ```powershell
-python tools\provision.py --node COM4=1 --node COM5=2 --gateway COM3
+python tools\provision.py --node COM(N)=1 --node COM(N)=2 --gateway COM(N)
 ```
 
 Проверка: на шлюзе `nodes` — оба узла должны быть `ONLINE`.
@@ -154,7 +154,7 @@ python tools\provision.py --node COM4=1 --node COM5=2 --gateway COM3
 SSID и пароль вводятся локально; пароль не пишется в чат/логи:
 
 ```powershell
-python tools\set_wifi.py --port COM3 --ssid <SSID>
+python tools\set_wifi.py --port COM(N) --ssid <SSID>
 ```
 
 Скрипт попросит пароль, отправит его в шлюз и покажет строку:
@@ -163,9 +163,9 @@ python tools\set_wifi.py --port COM3 --ssid <SSID>
 [WIFI] connected ssid=<SSID> ip=192.168.1.50 ch=11
 ```
 
-Отключить Wi-Fi: `python tools\set_wifi.py --port COM3 --off` — шлюз
+Отключить Wi-Fi: `python tools\set_wifi.py --port COM(N) --off` — шлюз
 отключается от роутера и остаётся в режиме SoftAP (`192.168.4.1`).
-Статус: `python tools\set_wifi.py --port COM3 --status`.
+Статус: `python tools\set_wifi.py --port COM(N) --status`.
 
 ### Как найти адрес шлюза
 

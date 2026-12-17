@@ -5,7 +5,7 @@
 
 ## Важно перед любыми действиями
 
-- **Не открывать COM3 без необходимости.** pyserial при открытии дёргает
+- **Не открывать COM(N) без необходимости.** pyserial при открытии дёргает
   DTR→GPIO0 и может оставить ESP в DOWNLOAD. Рабочая последовательность:
   `dtr=False`, импульс `rts=True/False`, при закрытии оставить
   `dtr=False, rts=False`.
@@ -15,9 +15,9 @@
 ## Железо и сеть
 
 - 3× ESP32-S3 (QFN56 v0.2), 16 МБ flash, 8 МБ PSRAM, CH343 (VID 1A86 / PID 55D3).
-- **COM3 — gateway**, MAC `AA:BB:CC:DD:EE:FF`.
-- **COM4 — node 1**, MAC `11:22:33:44:55:66`.
-- **COM5 — node 2**, MAC `AA:BB:CC:DD:EE:FF` (пример; у вас будут другие).
+- **COM(N) — gateway**, MAC `AA:BB:CC:DD:EE:FF`.
+- **COM(N) — node 1**, MAC `11:22:33:44:55:66`.
+- **COM(N) — node 2**, MAC `AA:BB:CC:DD:EE:FF` (пример; у вас будут другие).
 - Локальный стенд: gateway + два узла, две физические BLE-ленты LEDnetWF.
   **Оба узла знают одни и те же MAC лент.** Каждая лента держит одно BLE-
   подключение, поэтому её обслуживает ровно один узел; узлы делят ленты
@@ -34,7 +34,7 @@
 - Из домашней сети: `http://192.168.1.50/` (пример, адрес может смениться; узнайте по `info`/`set_wifi.py --status` или в роутере).
 - Через AP: подключиться к `LED-Hub`, открыть `http://192.168.4.1/`.
   В шапке страницы печатается `LAN <ip>` — адрес в домашней сети.
-- Найти IP: `info` по serial (`sta_ip=...`), `python tools/set_wifi.py --port COM3 --status`,
+- Найти IP: `info` по serial (`sta_ip=...`), `python tools/set_wifi.py --port COM(N) --status`,
   либо DHCP client list роутера.
 - API: `GET /api/state` (JSON, `sta_ip`, `nodes[].strips[].ble`),
   `GET /api/cmd?token=...` (токен уже в странице), обновление раз в секунду.
@@ -66,8 +66,8 @@
   ACK + 3 ретрая по 80 мс; дедуп seq; `fw` санитизируется; JSON 6 КБ.
 - Веб-мастер: `esp_http_server`, `/`, `/api/state`, `/api/cmd` с токеном,
   polling 1 Гц. WebSocket пока нет.
-- **Провижининг:** `python tools/provision.py --node COM4=1 --node COM5=2 --gateway COM3`.
-- **Wi-Fi:** `python tools/set_wifi.py --port COM3 --ssid <SSID>` (пароль вводится
+- **Провижининг:** `python tools/provision.py --node COM(N)=1 --node COM(N)=2 --gateway COM(N)`.
+- **Wi-Fi:** `python tools/set_wifi.py --port COM(N) --ssid <SSID>` (пароль вводится
   скрыто; `--status`, `--off`). Пароль Wi-Fi хранится в NVS открытым текстом —
   ограничение.
 
@@ -101,14 +101,14 @@
 - `ledhub/` — config, voice/nlu, voice/recognition, hardware/protocol, ports,
   link, domain/strips, domain/scenes, domain/animations, ui/theme, app.
 - `SerialLink`: probe, baud 921600, DTR/RTS reset при открытии и отпускание
-  при закрытии; проверено на COM3. Проба ждёт `[STATUS]`/`[READY]` до 2 с
+  при закрытии; проверено на COM(N). Проба ждёт `[STATUS]`/`[READY]` до 2 с
   (шлюз с Wi-Fi грузится дольше), статусы различают «занят другим
   приложением», «плата не ответила» и «недоступен».
 - `ledhub/__main__.py` держит `QLockFile`: второй экземпляр показывает
-  предупреждение и выходит, чтобы два процесса не сбрасывали плату на COM3.
+  предупреждение и выходит, чтобы два процесса не сбрасывали плату на COM(N).
 - **Настольное приложение:** `cd C:\esp32-led-hub && python -m ledhub`. PySide6:
   3 вкладки, serial-мост, порт/baud, названия лент, ночной сценарий.
-  Offscreen-smoke и реальный COM3 проходят.
+  Offscreen-smoke и реальный COM(N) проходят.
 - **Голос (Vosk):** `voice/recognition.py` — daemon-поток, PyAudio 16 кГц,
   stable partial ≥1 с, dedupe final; `ui/qt/voice_service.py` — сигналы в GUI;
   в «Управлении» кнопка микрофона, статус и последняя фраза. Модель ищется по
@@ -134,8 +134,9 @@
 ## Git / релиз
 
 - **main** — Qt-голос, анимации, PyInstaller, устройства, трей, прошивка
-  2.3.0-dev (4 ленты, `PROTO_VERSION 4`, не релиз). Роли на стенде поменяны:
-  gateway — COM5, node 1 (с кнопкой) — COM7; второго узла нет.
+  2.4.x (4 ленты, `PROTO_VERSION 4`, не релиз). Роли на стенде менялись
+  (gateway/узел 1 — на разных COM-портах, см. диспетчер устройств Windows);
+  второй узел может отсутствовать.
   Платы прошиты 2.3.0-dev.
 - **v2.2.0** — тег на `main`, GitHub Release с ассетами
   `ledhub-2.2.0-{gateway,node}.zip` (SHA-256 в релиз-нотах):

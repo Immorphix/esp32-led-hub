@@ -2,7 +2,7 @@
 """Провижининг узлов LED Hub: nodeid + проверка через шлюз.
 
 Примеры:
-    python tools/provision.py --node COM4=1 --node COM5=2 --gateway COM3
+    python tools/provision.py --node COM(N)=1 --node COM(N)=2 --gateway COM(N)
 
 Скрипт сам подбирает скорость (в NVS платы могла сохраниться 921600),
 после `nodeid N` перезагружает узел (HelloAck берёт id из NVS при старте)
