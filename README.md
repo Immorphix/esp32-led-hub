@@ -1,4 +1,4 @@
-# ESP32-S3 LED Hub 2.4
+# ESP32-S3 LED Hub 2.5
 
 Управление BLE-лентами LEDnetWF через ESP32-S3: шлюз + узлы по ESP-NOW,
 веб-мастер на шлюзе и настольное приложение на PySide6.
@@ -11,11 +11,9 @@
 - **Приложение** — `python -m ledhub` (PySide6) или готовый
   `dist\LED_Hub\LED_Hub.exe`; работает по USB без сети.
 
-Последний релиз — **2.2.0** (PROTO 3, две ленты). В `main` сейчас **2.4.11**:
-до 4 BLE-лент на узел и `PROTO_VERSION 4`; релиз ещё не выпущен.
-
-Что нового в 2.2.0 — в
-[GitHub Releases](https://github.com/Immorphix/esp32-led-hub/releases/tag/v2.2.0).
+Последний релиз — **2.5.0** (PROTO 4, до 4 BLE-лент на узел).
+Что нового — в
+[GitHub Releases](https://github.com/Immorphix/esp32-led-hub/releases/tag/v2.5.0).
 
 ## Что умеет
 
@@ -131,10 +129,8 @@ python -m esptool --chip esp32s3 --port COM(N) --baud 115200 `
 
 Для узлов те же адреса, но путь `.pio\build\node` и порт `COM(N)` или `COM(N)`:
 `--port COM(N)` вместо `--port COM(N)`, а в путях `.pio\build\gateway` → `.pio\build\node`.
-Готовые архивы `ledhub-2.2.0-gateway.zip` и `ledhub-2.2.0-node.zip` лежат
-в GitHub Releases (2.2.0) — внутри те же четыре `.bin` и адреса выше.
-Архивы 2.1.0 остаются в Releases для старых плат. Сборка 2.3 (4 ленты,
-`PROTO_VERSION 4`) пока не выпущена — её нужно собирать из `main`.
+Готовые архивы `ledhub-2.5.0-gateway.zip` и `ledhub-2.5.0-node.zip` лежат
+в GitHub Releases (2.5.0) — внутри те же четыре `.bin` и адреса выше.
 
 После прошивки раздайте узлам номера (шлюз должен быть запущен):
 
@@ -259,9 +255,9 @@ run_ledhub.py           точка входа для PyInstaller
 LED_Hub.spec            onedir-сборка Qt + Vosk
 ```
 
-## Ограничения 2.4
+## Ограничения 2.5
 
-- `PROTO_VERSION 4`: шлюз и все узлы прошиваются одной сборкой 2.4.
+- `PROTO_VERSION 4`: шлюз и все узлы прошиваются одной сборкой 2.5.
 - **NimBLE и 4 ленты — экспериментально.** По умолчанию NimBLE-Arduino держит
   3 BLE-соединения; для 4 лимит поднят принудительно через
   `include/nim_override.h` (`CONFIG_BT_NIMBLE_MAX_CONNECTIONS=4`, host
