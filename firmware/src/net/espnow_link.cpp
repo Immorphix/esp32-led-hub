@@ -92,25 +92,33 @@ bool EspNowLink::send(const uint8_t mac[6], const Frame& frame, bool wantAck) {
     if (len == 0) {
         return false;
     }
-    const esp_err_t err = esp_now_send(mac, buffer, len);
-    if (err != ESP_OK) {
-        return false;
+
+    Pending* slot = nullptr;
+    if (wantAck) {
+        for (auto& p : g_pending) {
+            if (!p.used) {
+                slot = &p;
+                break;
+            }
+        }
+        if (slot == nullptr) {
+            return false;  // Все слоты заняты: не отправляем без ACK/ретраев.
+        }
+        slot->used = true;
+        std::memcpy(slot->mac, mac, 6);
+        std::memcpy(slot->data, buffer, len);
+        slot->len = len;
+        slot->tries = 1;
+        slot->nextTryMs = millis() + 60;
+        slot->seq = frame.seq;
     }
 
-    if (wantAck) {
-        for (auto& slot : g_pending) {
-            if (slot.used) {
-                continue;
-            }
-            slot.used = true;
-            std::memcpy(slot.mac, mac, 6);
-            std::memcpy(slot.data, buffer, len);
-            slot.len = len;
-            slot.tries = 1;
-            slot.nextTryMs = millis() + 60;
-            slot.seq = frame.seq;
-            break;
+    const esp_err_t err = esp_now_send(mac, buffer, len);
+    if (err != ESP_OK) {
+        if (slot != nullptr) {
+            slot->used = false;
         }
+        return false;
     }
     return true;
 }
