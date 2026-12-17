@@ -105,22 +105,39 @@ function nodeCard(node){
   (node.strips || []).forEach(s => card.append(stripBlock(node, s)));
   return card;
 }
+function applyState(j){
+  const lan = j.sta_ip && j.sta_ip !== '0.0.0.0' ? ' · LAN ' + j.sta_ip : '';
+  $('#meta').textContent = 'uptime ' + (j.uptime || 0) + ' c · heap ' + Math.round((j.heap || 0)/1024) + ' КБ · узлов ' + (j.nodes || []).length + lan;
+  const ae = document.activeElement;
+  const editing = ae && ae.tagName === 'INPUT' && ae.closest('#nodes');
+  if (!editing) {
+    const root = $('#nodes'); root.replaceChildren();
+    (j.nodes || []).forEach(n => root.append(nodeCard(n)));
+  }
+}
 async function refresh(){
   try{
     const r = await fetch('/api/state', {cache:'no-store'});
     if(!r.ok) throw new Error(r.status);
     const j = await r.json();
-    const lan = j.sta_ip && j.sta_ip !== '0.0.0.0' ? ' · LAN ' + j.sta_ip : '';
-    $('#meta').textContent = 'uptime ' + (j.uptime || 0) + ' c · heap ' + Math.round((j.heap || 0)/1024) + ' КБ · узлов ' + (j.nodes || []).length + lan;
-    const ae = document.activeElement;
-    const editing = ae && ae.tagName === 'INPUT' && ae.closest('#nodes');
-    if (!editing) {
-      const root = $('#nodes'); root.replaceChildren();
-      (j.nodes || []).forEach(n => root.append(nodeCard(n)));
-    }
+    applyState(j);
   }catch(e){ $('#meta').textContent = 'нет связи: ' + e; }
 }
-refresh(); setInterval(refresh, 1000);
+let pollTimer = null;
+let ws = null;
+function startPolling(){ if(!pollTimer) pollTimer = setInterval(refresh, 2000); }
+function stopPolling(){ if(pollTimer){ clearInterval(pollTimer); pollTimer = null; } }
+function connectWs(){
+  try{
+    const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
+    ws = new WebSocket(url);
+    ws.onopen = () => stopPolling();
+    ws.onmessage = ev => { try{ applyState(JSON.parse(ev.data)); }catch(e){} };
+    ws.onclose = () => { ws = null; startPolling(); setTimeout(connectWs, 3000); };
+    ws.onerror = () => { try{ if(ws) ws.close(); }catch(e){} };
+  }catch(e){ startPolling(); setTimeout(connectWs, 3000); }
+}
+refresh(); startPolling(); connectWs();
 </script></body></html>)LEDHUB";
 
 #endif  // ROLE_GATEWAY

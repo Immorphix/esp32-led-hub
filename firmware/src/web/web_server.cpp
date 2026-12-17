@@ -186,6 +186,23 @@ esp_err_t cmdGet(httpd_req_t* req) {
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
 
+constexpr int WEB_WS_MAX_FD = 16;  // CONFIG_LWIP_MAX_SOCKETS
+
+esp_err_t wsHandler(httpd_req_t* req) {
+    httpd_ws_frame_t frame = {};
+    if (httpd_ws_recv_frame(req, &frame, 0) != ESP_OK) {
+        return ESP_OK;
+    }
+    if (frame.len > 0 && frame.len <= 128) {
+        uint8_t buf[128] = {};
+        frame.payload = buf;
+        if (httpd_ws_recv_frame(req, &frame, frame.len) != ESP_OK) {
+            return ESP_OK;
+        }
+    }
+    return ESP_OK;
+}
+
 }  // namespace
 
 bool webBegin(NodeRegistry* registry, CommandHandler handler, const char* token) {
@@ -239,6 +256,14 @@ bool webBegin(NodeRegistry* registry, CommandHandler handler, const char* token)
     command.handler = cmdGet;
     httpd_register_uri_handler(g_server, &command);
 
+    httpd_uri_t ws = {};
+    ws.uri = "/ws";
+    ws.method = HTTP_GET;
+    ws.handler = wsHandler;
+    ws.is_websocket = true;
+    ws.handle_ws_control_frames = false;
+    httpd_register_uri_handler(g_server, &ws);
+
     return true;
 }
 
@@ -278,6 +303,20 @@ void webSetStatusJson(const char* json) {
     std::strncpy(g_statusJson, json, sizeof(g_statusJson) - 1);
     g_statusJson[sizeof(g_statusJson) - 1] = '\0';
     xSemaphoreGive(g_mux);
+
+    if (g_server == nullptr) {
+        return;
+    }
+    httpd_ws_frame_t frame = {};
+    frame.type = HTTPD_WS_TYPE_TEXT;
+    frame.payload = reinterpret_cast<uint8_t*>(const_cast<char*>(json));
+    frame.len = std::strlen(json);
+    frame.final = true;
+    for (int fd = 0; fd < WEB_WS_MAX_FD; ++fd) {
+        if (httpd_ws_get_fd_info(g_server, fd) == HTTPD_WS_CLIENT_WEBSOCKET) {
+            httpd_ws_send_frame_async(g_server, fd, &frame);
+        }
+    }
 }
 
 }  // namespace ledhub

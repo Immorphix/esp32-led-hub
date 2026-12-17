@@ -63,7 +63,7 @@
 ## Веб и прошивка
 
 - [x] HTTP-мастер, страница, `/api/state`, `/api/cmd`, токен
-- [ ] WebSocket `/ws` (сейчас polling 1 Гц)
+- [x] WebSocket `/ws` (статус пушится; при обрыве — fallback на `/api/state` раз в 2 с)
 - [ ] OTA узлов через Wi-Fi шлюза
 - [ ] Шифрование ESP-NOW (PMK+LMK)
 - [ ] Статический MAC fallback из NVS

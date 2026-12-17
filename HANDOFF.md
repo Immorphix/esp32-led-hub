@@ -37,7 +37,7 @@
 - Найти IP: `info` по serial (`sta_ip=...`), `python tools/set_wifi.py --port COM(N) --status`,
   либо DHCP client list роутера.
 - API: `GET /api/state` (JSON, `sta_ip`, `nodes[].strips[].ble`),
-  `GET /api/cmd?token=...` (токен из NVS `web_token` подставляется в страницу, см. `[WEB] token=...`), обновление раз в секунду.
+  `GET /api/cmd?token=...` (токен из NVS `web_token` подставляется в страницу, см. `[WEB] token=...`); статус по WebSocket `/ws` (при обрыве — опрос `/api/state` раз в 2 с).
 
 ## Прошивка (`firmware/src`)
 
@@ -65,7 +65,7 @@
 - ESP-NOW: кадры из callback складываются в очередь и разбираются в `loop()`;
   ACK + 3 ретрая по 80 мс; дедуп seq; `fw` санитизируется; JSON 6 КБ.
 - Веб-мастер: `esp_http_server`, `/`, `/api/state`, `/api/cmd` с токеном,
-  polling 1 Гц. WebSocket пока нет.
+  WebSocket `/ws` для статуса (fallback — polling `/api/state` раз в 2 с).
 - **Провижининг:** `python tools/provision.py --node COM(N)=1 --node COM(N)=2 --gateway COM(N)`.
 - **Wi-Fi:** `python tools/set_wifi.py --port COM(N) --ssid <SSID>` (пароль вводится
   скрыто; `--status`, `--off`). Пароль Wi-Fi хранится в NVS открытым текстом —
@@ -93,7 +93,7 @@
   5. `set_wifi.py`: читать до `connected`/`ERR`, проверять `ssid saved`/`pass saved`.
 - **P3:** NVS-пароль plaintext; при дублях команды на узел без BLE
   меняют только его логическое состояние.
-- Не сделано: WebSocket `/ws`, OTA, шифрование ESP-NOW, статический MAC fallback,
+- Не сделано: OTA, шифрование ESP-NOW, статический MAC fallback,
   режим «один узел»/скрытие standby.
 
 ## Python и Qt
@@ -151,7 +151,7 @@
 
 ## Следующие шаги (порядок)
 
-1. P3: пробелы в SSID/пароле; WebSocket, OTA, шифрование, статический
+1. P3: пробелы в SSID/пароле; OTA, шифрование, статический
    fallback, UI для одного узла/standby.
 2. (Опционально) проверить смену канала роутера: 11 → 6 → узлы должны
    пересканировать и вернуться; вернуть Auto. Живой `wifi off` — только
