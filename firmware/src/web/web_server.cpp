@@ -33,6 +33,8 @@ QueueHandle_t g_queue = nullptr;
 SemaphoreHandle_t g_mux = nullptr;
 char g_statusJson[WEB_STATUS_JSON_MAX] = "{}";
 char g_readBuf[WEB_STATUS_JSON_MAX];
+char g_token[64] = {};
+const char TOKEN_PLACEHOLDER[] = "__LEDHUB_TOKEN__";
 
 bool parseLong(const char* text, long* out) {
     if (text == nullptr || out == nullptr) {
@@ -58,7 +60,19 @@ esp_err_t sendJsonError(httpd_req_t* req, const char* status, const char* error)
 
 esp_err_t rootGet(httpd_req_t* req) {
     httpd_resp_set_type(req, "text/html; charset=utf-8");
-    return httpd_resp_send(req, WEB_PAGE_HTML, HTTPD_RESP_USE_STRLEN);
+    const char* pos = std::strstr(WEB_PAGE_HTML, TOKEN_PLACEHOLDER);
+    if (pos == nullptr) {
+        return httpd_resp_send(req, WEB_PAGE_HTML, HTTPD_RESP_USE_STRLEN);
+    }
+    esp_err_t err = httpd_resp_send(req, WEB_PAGE_HTML, pos - WEB_PAGE_HTML);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = httpd_resp_send(req, g_token, std::strlen(g_token));
+    if (err != ESP_OK) {
+        return err;
+    }
+    return httpd_resp_send(req, pos + std::strlen(TOKEN_PLACEHOLDER), HTTPD_RESP_USE_STRLEN);
 }
 
 esp_err_t stateGet(httpd_req_t* req) {
@@ -89,9 +103,9 @@ esp_err_t cmdGet(httpd_req_t* req) {
         return sendJsonError(req, "400 Bad Request", "query required");
     }
 
-    char value[24];
+    char value[64];
     if (httpd_query_key_value(query, "token", value, sizeof(value)) != ESP_OK ||
-        std::strcmp(value, WEB_TOKEN) != 0) {
+        g_token[0] == '\0' || std::strcmp(value, g_token) != 0) {
         return sendJsonError(req, "403 Forbidden", "bad token");
     }
 
@@ -111,7 +125,9 @@ esp_err_t cmdGet(httpd_req_t* req) {
     if (httpd_query_key_value(query, "strip", value, sizeof(value)) == ESP_OK) {
         long parsed = 0;
         if (!parseLong(value, &parsed) || parsed < 0 || parsed > STRIP_COUNT) {
-            return sendJsonError(req, "400 Bad Request", "strip 0..2");
+            char err[24];
+            std::snprintf(err, sizeof(err), "strip 0..%d", STRIP_COUNT);
+            return sendJsonError(req, "400 Bad Request", err);
         }
         strip = static_cast<uint8_t>(parsed);
     }
@@ -172,7 +188,10 @@ esp_err_t cmdGet(httpd_req_t* req) {
 
 }  // namespace
 
-bool webBegin(NodeRegistry* registry, CommandHandler handler) {    g_registry = registry;
+bool webBegin(NodeRegistry* registry, CommandHandler handler, const char* token) {
+    std::strncpy(g_token, token != nullptr ? token : "", sizeof(g_token) - 1);
+    g_token[sizeof(g_token) - 1] = '\0';
+    g_registry = registry;
     g_handler = handler;
     g_queue = xQueueCreate(WEB_COMMAND_QUEUE_LEN, sizeof(WebCommand));
     g_mux = xSemaphoreCreateMutex();

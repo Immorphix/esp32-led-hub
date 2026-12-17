@@ -13,7 +13,7 @@ class NodeRegistry;
 
 using CommandHandler = bool (*)(uint8_t nodeId, const CommandPayload& cmd);
 
-bool webBegin(NodeRegistry* registry, CommandHandler handler);
+bool webBegin(NodeRegistry* registry, CommandHandler handler, const char* token);
 bool webReady();
 void webPoll();
 void webSetStatusJson(const char* json);

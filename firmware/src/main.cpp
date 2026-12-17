@@ -4,6 +4,7 @@
 #include <WiFi.h>
 #include <esp_wifi.h>
 #include <esp_err.h>
+#include <esp_random.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 
@@ -49,6 +50,42 @@ QueueHandle_t g_inbox = nullptr;
 #ifdef ROLE_GATEWAY
 char g_wifiSsid[33] = {};
 char g_wifiPass[65] = {};
+char g_apPass[65] = {};
+char g_webToken[65] = {};
+
+void generateApPassword() {
+    static const char alphabet[] =
+        "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    for (int i = 0; i < 12; ++i) {
+        g_apPass[i] = alphabet[esp_random() % (sizeof(alphabet) - 1)];
+    }
+    g_apPass[12] = '\0';
+}
+
+void generateWebToken() {
+    static const char hex[] = "0123456789abcdef";
+    for (int i = 0; i < 16; ++i) {
+        g_webToken[i] = hex[esp_random() & 0x0F];
+    }
+    g_webToken[16] = '\0';
+}
+
+void loadWebSecrets() {
+    String savedAp = g_prefs.getString("ap_pass", "");
+    savedAp.toCharArray(g_apPass, sizeof(g_apPass));
+    if (strlen(g_apPass) < 8) {
+        generateApPassword();
+        g_prefs.putString("ap_pass", g_apPass);
+    }
+    String savedToken = g_prefs.getString("web_token", "");
+    savedToken.toCharArray(g_webToken, sizeof(g_webToken));
+    if (strlen(g_webToken) < 8) {
+        generateWebToken();
+        g_prefs.putString("web_token", g_webToken);
+    }
+    Serial.printf("[WEB] token=%s\n", g_webToken);
+    Serial.printf("[AP] password=%s\n", g_apPass);
+}
 #endif
 
 #ifdef ROLE_NODE
@@ -364,6 +401,11 @@ void handleLocalSerial(const SerialCommand& cmd) {
         case SerialKind::WifiStatus:
             Serial.println("[ERR] wifi: только на шлюзе");
             break;
+        case SerialKind::WebStatus:
+        case SerialKind::WebPass:
+        case SerialKind::WebToken:
+            Serial.println("[ERR] web: только на шлюзе");
+            break;
         default:
             break;
     }
@@ -400,7 +442,7 @@ void ensureAp() {
     if (WiFi.softAPIP() != IPAddress(0, 0, 0, 0)) {
         return;
     }
-    if (!WiFi.softAP(WEB_AP_SSID, WEB_AP_PASSWORD, ESPNOW_CHANNEL)) {
+    if (!WiFi.softAP(WEB_AP_SSID, g_apPass, ESPNOW_CHANNEL)) {
         Serial.println("[AP] softAP failed");
     }
 }
@@ -652,8 +694,49 @@ void handleGatewaySerial(const SerialCommand& cmd) {
             ESP.restart();
             break;
         case SerialKind::Help:
-            Serial.println("[HELP] on/off, rgb R G B, bri 0..100, status [json], nodes, node <id> <cmd>, info, ping, ver, reboot");
+            Serial.println("[HELP] on/off, rgb R G B, bri 0..100, status [json], nodes, node <id> <cmd>, info, ping, ver, reboot, web [pass X|token [X]]");
             break;
+        case SerialKind::WebStatus:
+            Serial.printf("[WEB] token=%s ap_pass=%s\n", g_webToken, g_apPass);
+            break;
+        case SerialKind::WebPass: {
+            const size_t len = strlen(cmd.pass);
+            bool ok = len >= 8 && len <= 63;
+            for (size_t i = 0; ok && i < len; ++i) {
+                if (cmd.pass[i] < 0x21 || cmd.pass[i] > 0x7E) {
+                    ok = false;
+                }
+            }
+            if (!ok) {
+                Serial.println("[ERR] web pass: 8..63 printable");
+                break;
+            }
+            std::strncpy(g_apPass, cmd.pass, sizeof(g_apPass) - 1);
+            g_apPass[sizeof(g_apPass) - 1] = '\0';
+            g_prefs.putString("ap_pass", g_apPass);
+            Serial.println("[WEB] pass saved; reboot to apply");
+            break;
+        }
+        case SerialKind::WebToken: {
+            const size_t len = strlen(cmd.pass);
+            bool ok = len >= 8 && len <= 32;
+            for (size_t i = 0; ok && i < len; ++i) {
+                const char c = cmd.pass[i];
+                if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                      (c >= '0' && c <= '9') || c == '_' || c == '-')) {
+                    ok = false;
+                }
+            }
+            if (!ok) {
+                Serial.println("[ERR] web token: 8..32 A-Za-z0-9_-");
+                break;
+            }
+            std::strncpy(g_webToken, cmd.pass, sizeof(g_webToken) - 1);
+            g_webToken[sizeof(g_webToken) - 1] = '\0';
+            g_prefs.putString("web_token", g_webToken);
+            Serial.println("[WEB] token saved; reboot to apply");
+            break;
+        }
         default:
             break;
     }
@@ -903,6 +986,9 @@ void setup() {
     Serial.begin(baud);
     g_baud = baud;
     delay(50);
+#ifdef ROLE_GATEWAY
+    loadWebSecrets();
+#endif
 
     setupRadio();
     if (!g_link.begin(ESPNOW_CHANNEL)) {
@@ -922,7 +1008,7 @@ void setup() {
                   baud);
 #else
     g_registry.begin(&g_link, true, 0, FW_VERSION);
-    if (!webBegin(&g_registry, routeCommand)) {
+    if (!webBegin(&g_registry, routeCommand, g_webToken)) {
         Serial.println("[ERR] http server start failed");
     }
     Serial.printf("[READY] ESP32-S3 LED Hub gateway FW=%s baud=%lu\n", FW_VERSION, baud);

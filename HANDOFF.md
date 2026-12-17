@@ -27,7 +27,7 @@
   На странице бейджи `BLE`/`нет BLE` и строка `BLE: N/4`.
 - Ваш роутер 2,4 ГГц, SSID `<SSID>`, WPA2/WPA2-WPA3 (ESP32 не умеет 5 ГГц).
   SSID и пароль вводятся локально; пароль не пишется в чат/логи.
-- SoftAP: `LED-Hub` / `ledhub12345` / `192.168.4.1`.
+- SoftAP: `LED-Hub` / пароль из NVS `ap_pass` / `192.168.4.1`. Пароль AP и токен веб-API генерируются при первом старте шлюза, печатаются в serial (`[AP] password=...`, `[WEB] token=...`) и хранятся в NVS; `web` показывает их, `web pass <пароль>` / `web token <токен>` меняют (после `reboot`).
 
 ## Как открыть веб-мастер
 
@@ -37,7 +37,7 @@
 - Найти IP: `info` по serial (`sta_ip=...`), `python tools/set_wifi.py --port COM(N) --status`,
   либо DHCP client list роутера.
 - API: `GET /api/state` (JSON, `sta_ip`, `nodes[].strips[].ble`),
-  `GET /api/cmd?token=...` (токен уже в странице), обновление раз в секунду.
+  `GET /api/cmd?token=...` (токен из NVS `web_token` подставляется в страницу, см. `[WEB] token=...`), обновление раз в секунду.
 
 ## Прошивка (`firmware/src`)
 

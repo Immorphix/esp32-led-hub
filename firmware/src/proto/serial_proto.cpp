@@ -193,6 +193,42 @@ bool parse_serial_line(const char* line, SerialCommand& out) {
         return false;
     }
 
+    // Веб-секреты: значение сохраняет регистр, поэтому разбираем исходную строку.
+    if (starts_with_ci(p, "web") &&
+        (p[3] == ' ' || p[3] == '\t' || p[3] == '\0')) {
+        const char* raw = line;
+        while (*raw == ' ' || *raw == '\t') ++raw;
+        if (!starts_with_ci(raw, "web")) return false;
+        const char* arg = raw + 3;
+        while (*arg == ' ' || *arg == '\t') ++arg;
+
+        if (*arg == '\0' || equals_ci(arg, "status")) {
+            out.kind = SerialKind::WebStatus;
+            return true;
+        }
+        if (starts_with_ci(arg, "pass") &&
+            (arg[4] == ' ' || arg[4] == '\t' || arg[4] == '\0')) {
+            arg += 4;
+            while (*arg == ' ' || *arg == '\t') ++arg;
+            if (!copy_wifi_value(arg, out.pass, sizeof(out.pass))) return false;
+            out.kind = SerialKind::WebPass;
+            return true;
+        }
+        if (starts_with_ci(arg, "token") &&
+            (arg[5] == ' ' || arg[5] == '\t' || arg[5] == '\0')) {
+            arg += 5;
+            while (*arg == ' ' || *arg == '\t') ++arg;
+            if (*arg == '\0') {
+                out.kind = SerialKind::WebStatus;
+                return true;
+            }
+            if (!copy_wifi_value(arg, out.pass, sizeof(out.pass))) return false;
+            out.kind = SerialKind::WebToken;
+            return true;
+        }
+        return false;
+    }
+
     // Маршрутизация только явная: "node <id> " (1..8).
 
     take_node_prefix(&p, &out.node);

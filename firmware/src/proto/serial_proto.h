@@ -37,6 +37,9 @@ enum class SerialKind {
     WifiPass,
     WifiOff,
     WifiStatus,
+    WebStatus,
+    WebPass,
+    WebToken,
     Unknown,
 };
 

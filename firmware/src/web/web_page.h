@@ -39,7 +39,7 @@ input[type=color]{width:40px;height:30px;background:none;border:1px solid var(--
 <main id="nodes"></main>
 <div class="log" id="log">готов</div>
 <script>
-const TOKEN = ")LEDHUB" WEB_TOKEN R"LEDHUB(";
+const TOKEN = "__LEDHUB_TOKEN__";
 const $ = (s, r=document) => r.querySelector(s);
 function log(t){ $('#log').textContent = new Date().toLocaleTimeString() + '  ' + t; }
 function el(tag, cls, text){ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }

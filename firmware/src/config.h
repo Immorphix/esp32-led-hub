@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-#define FW_VERSION "2.4.10"
+#define FW_VERSION "2.4.11"
 #define PROTO_VERSION 4
 
 // Роли: ровно одна на сборку.
@@ -40,8 +40,7 @@ constexpr uint32_t STATUS_REPORT_INTERVAL_MS = 5000;
 
 // Веб-мастер
 #define WEB_AP_SSID "LED-Hub"
-#define WEB_AP_PASSWORD "ledhub12345"
-#define WEB_TOKEN "ledhub-7f3a9c"
+// Пароль SoftAP и токен веб-API хранятся в NVS (см. main.cpp)
 constexpr uint16_t WEB_PORT = 80;
 constexpr uint32_t WEB_STATUS_REFRESH_MS = 1000;
 constexpr uint16_t WEB_STATUS_JSON_MAX = 8192;
