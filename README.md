@@ -12,7 +12,7 @@
   `dist\LED_Hub\LED_Hub.exe`; работает по USB без сети.
 
 Последний релиз — **2.5.0** (PROTO 4, до 4 BLE-лент на узел).
-В `main` сейчас **2.5.9**.
+В `main` сейчас **2.5.10**.
 
 Что нового — в
 [GitHub Releases](https://github.com/Immorphix/esp32-led-hub/releases/tag/v2.5.0).
@@ -126,9 +126,11 @@ python -m esptool --chip esp32s3 --port COM(N) --baud 115200 `
   --flash-mode dio --flash-freq 80m --flash-size detect `
   0x0  .pio\build\gateway\bootloader.bin `
   0x8000 .pio\build\gateway\partitions.bin `
-  0xe000 $env:USERPROFILE\.platformio\packages\framework-arduinoespressif32\tools\partitions\boot_app0.bin `
+  0xF000 $env:USERPROFILE\.platformio\packages\framework-arduinoespressif32\tools\partitions\boot_app0.bin `
   0x20000 .pio\build\gateway\firmware.bin
 ```
+
+Важно: в `partitions_16mb.csv` раздел `otadata` находится по адресу `0xF000`, поэтому `boot_app0.bin` пишется по `0xF000`, а не по `0xe000`.
 
 Для узлов те же адреса, но путь `.pio\build\node` и порт `COM(N)` или `COM(N)`:
 `--port COM(N)` вместо `--port COM(N)`, а в путях `.pio\build\gateway` → `.pio\build\node`.
@@ -267,7 +269,7 @@ curl.exe -X POST "http://<IP-шлюза>/api/ota/start?node=1&token=<WEB_TOKEN>"
 ```
 Вместо `curl.exe` можно использовать `Invoke-WebRequest -Method Post -InFile ... -ContentType application/octet-stream`.
 
-Ответы JSON: `{"ok":true,"size":...}` на загрузку, `{"ok":true}` на старт; ошибки — `{"ok":false,"error":"..."}` с кодом 400/403/409/413. Прогресс и итог печатаются в serial шлюза: `[OTA] start node ...`, `[OTA] 131072/1232532`, `[OTA] complete node ...`, при ошибке `[OTA] abort: ...`. После `OtaEnd` узел проверяет образ (`esp_ota_end`), переключает загрузочный раздел и перезагружается. Во время OTA не выключайте питание узла и шлюза.
+Ответы JSON: `{"ok":true,"size":...}` на загрузку, `{"ok":true}` на старт; ошибки — `{"ok":false,"error":"..."}` с кодом 400/403/409/413. Прогресс и итог печатаются в serial шлюза: `[OTA] start node ...`, `[OTA] 131072/1232532`, `[OTA] complete node ...`, при ошибке `[OTA] abort: ...`. После `OtaEnd` узел проверяет образ (`esp_ota_end`), переключает загрузочный раздел и перезагружается. Во время OTA не выключайте питание узла и шлюза. Повтор кадра при потере ACK идемпотентен: узел повторно подтверждает уже записанный блок и повторный `OtaEnd`.
 
 ## Структура репозитория
 

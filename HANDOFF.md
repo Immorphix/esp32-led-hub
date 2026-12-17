@@ -68,7 +68,7 @@
 - Статический MAC узлов: при online узле шлюз пишет `node_mac_<id>` в NVS (только при смене MAC); при старте `g_registry.addKnown` поднимает их offline, live-кадры переводят в online.
 - Веб-мастер: `esp_http_server`, `/`, `/api/state`, `/api/cmd` с токеном,
   WebSocket `/ws` для статуса (fallback — polling `/api/state` раз в 2 с).
-- OTA узлов: HTTP POST `/api/ota?token=...` (сырой .bin в SPIFFS `/node.ota`, до 3.5 МБ) и POST `/api/ota/start?node=N&token=...`; шлюз шлёт по ESP-NOW `OtaBegin`/`OtaData`(64 Б)/`OtaEnd` с `OtaAck` (stop-and-wait, 500 мс × 5 ретраев); узел пишет через `esp_ota_begin/write/end`, `esp_ota_set_boot_partition`, перезагружается через 500 мс.
+- OTA узлов: HTTP POST `/api/ota?token=...` (сырой .bin в SPIFFS `/node.ota`, до 3.5 МБ) и POST `/api/ota/start?node=N&token=...`; шлюз шлёт по ESP-NOW `OtaBegin`/`OtaData`(64 Б)/`OtaEnd` с `OtaAck` (stop-and-wait, 500 мс × 5 ретраев); узел пишет через `esp_ota_begin/write/end`, `esp_ota_set_boot_partition`, перезагружается через 1500 мс (окно для повторного ACK `OtaEnd`); повтор потерянного ACK идемпотентен.
 - **Провижининг:** `python tools/provision.py --node COM(N)=1 --node COM(N)=2 --gateway COM(N)`.
 - **Wi-Fi:** `python tools/set_wifi.py --port COM(N) --ssid <SSID>` (пароль вводится
   скрыто; `--status`, `--off`). Пароль Wi-Fi хранится в NVS открытым текстом —

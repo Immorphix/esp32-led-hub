@@ -147,6 +147,8 @@ const esp_partition_t* g_otaPartition = nullptr;
 uint16_t g_otaNextSeq = 0;
 uint32_t g_otaWritten = 0;
 uint32_t g_otaRebootMs = 0;
+bool g_otaEndAcked = false;
+uint16_t g_otaEndSeq = 0;
 #endif
 
 // ---------- общие помощники ----------
@@ -342,6 +344,9 @@ void abortNodeOta() {
     g_otaPartition = nullptr;
     g_otaNextSeq = 0;
     g_otaWritten = 0;
+    g_otaRebootMs = 0;
+    g_otaEndAcked = false;
+    g_otaEndSeq = 0;
 }
 
 void handleNodeOta(const Frame& frame, const uint8_t mac[6]) {
@@ -385,6 +390,12 @@ void handleNodeOta(const Frame& frame, const uint8_t mac[6]) {
                 return;
             }
             if (frame.seq != g_otaNextSeq) {
+                // Повтор кадра, ACK на который потерялся: не писать повторно.
+                if (g_otaWritten > 0 &&
+                    frame.seq == static_cast<uint16_t>(g_otaNextSeq - 1)) {
+                    sendOtaAck(mac, frame.seq, 0);
+                    return;
+                }
                 sendOtaAck(mac, frame.seq, 2);
                 return;
             }
@@ -404,6 +415,11 @@ void handleNodeOta(const Frame& frame, const uint8_t mac[6]) {
         }
         case MsgType::OtaEnd: {
             if (!g_otaActive) {
+                // Повтор OtaEnd после принятого образа: подтвердить ещё раз.
+                if (g_otaEndAcked && frame.seq == g_otaEndSeq) {
+                    sendOtaAck(mac, frame.seq, 0);
+                    return;
+                }
                 sendOtaAck(mac, frame.seq, 1);
                 return;
             }
@@ -422,10 +438,12 @@ void handleNodeOta(const Frame& frame, const uint8_t mac[6]) {
                 sendOtaAck(mac, frame.seq, 5);
                 return;
             }
+            g_otaEndAcked = true;
+            g_otaEndSeq = frame.seq;
             sendOtaAck(mac, frame.seq, 0);
             Serial.printf("[OTA] image accepted (%lu bytes), rebooting\n",
                           static_cast<unsigned long>(g_otaWritten));
-            g_otaRebootMs = millis() + 500;
+            g_otaRebootMs = millis() + 1500;
             break;
         }
         default:
@@ -1398,6 +1416,9 @@ void setup() {
     for (uint8_t id = 1; id <= ESPNOW_MAX_NODES; ++id) {
         char key[16];
         std::snprintf(key, sizeof(key), "node_mac_%u", id);
+        if (!g_prefs.isKey(key)) {
+            continue;
+        }
         String saved = g_prefs.getString(key, "");
         uint8_t mac[6] = {};
         if (saved.length() == 17 && parseMacBytes(saved.c_str(), mac)) {
