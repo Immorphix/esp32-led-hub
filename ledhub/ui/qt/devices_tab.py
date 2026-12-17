@@ -7,6 +7,7 @@ from dataclasses import replace
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QGroupBox,
     QHBoxLayout,
@@ -96,6 +97,11 @@ class DevicesTab(QWidget):
         self.devices_status.setObjectName("muted")
         row.addWidget(self.devices_status, 1)
         layout.addLayout(row)
+
+        self.hide_offline = QCheckBox("Скрыть offline/standby")
+        self.hide_offline.setChecked(False)
+        self.hide_offline.toggled.connect(self._on_hide_offline_toggled)
+        layout.addWidget(self.hide_offline)
 
         self.device_table = QTableWidget(0, 6)
         self.device_table.setHorizontalHeaderLabels(
@@ -276,18 +282,39 @@ class DevicesTab(QWidget):
         selected = self._selected_device()
         selected_key = (selected[0], selected[1]) if selected is not None else None
 
-        slots = self.app.slots
-        while self.device_table.rowCount() > len(slots):
+        self._render_table()
+        self._restore_selection(selected_key)
+        self._update_assign_state()
+
+    def _render_table(self) -> None:
+        all_slots = self.app.slots
+        node_ble_count: dict[int, int] = {}
+        for slot in all_slots:
+            if slot.online:
+                node_ble_count[slot.node] = node_ble_count.get(slot.node, 0) + 1
+
+        visible = [s for s in all_slots if (s.online or not self.hide_offline.isChecked())]
+
+        while self.device_table.rowCount() > len(visible):
             self.device_table.removeRow(self.device_table.rowCount() - 1)
-        while self.device_table.rowCount() < len(slots):
+        while self.device_table.rowCount() < len(visible):
             self.device_table.insertRow(self.device_table.rowCount())
 
-        for row, slot in enumerate(slots):
+        for row, slot in enumerate(visible):
             name = self.app.config.ble_names.get(slot.mac, "") if slot.mac else ""
+            status = (
+                "ONLINE"
+                if slot.online
+                else (
+                    "STANDBY"
+                    if (slot.node_online and node_ble_count.get(slot.node, 0) == 0)
+                    else "OFFLINE"
+                )
+            )
             values = [
                 name or slot.mac or "свободный слот",
                 slot.mac or "—",
-                "ONLINE" if slot.online else "OFFLINE",
+                status,
                 str(slot.node),
                 f"#{slot.strip}",
                 slot.node_mac or "—",
@@ -303,17 +330,35 @@ class DevicesTab(QWidget):
                         Qt.ItemDataRole.UserRole, (slot.node, slot.strip, slot.mac)
                     )
 
-        if selected_key is not None:
-            for row in range(self.device_table.rowCount()):
-                item = self.device_table.item(row, 0)
-                data = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
-                if isinstance(data, tuple) and data[:2] == selected_key:
-                    self.device_table.selectRow(row)
-                    break
+        online = sum(1 for s in all_slots if s.online)
+        standby_nodes = sum(
+            1
+            for node_id in {s.node for s in all_slots if s.node_online}
+            if node_ble_count.get(node_id, 0) == 0
+        )
+        hidden = len(all_slots) - len(visible)
+        text = f"Лент: {len(all_slots)}, online: {online}"
+        if standby_nodes:
+            text += f", standby-узлов: {standby_nodes}"
+        if hidden:
+            text += f", скрыто: {hidden}"
+        self.devices_status.setText(text)
 
-        online = sum(1 for slot in slots if slot.online)
-        self.devices_status.setText(f"Лент: {len(slots)}, online: {online}")
-        self._update_assign_state()
+    def _restore_selection(self, selected_key: tuple[int, int] | None) -> None:
+        if selected_key is None:
+            return
+        for row in range(self.device_table.rowCount()):
+            item = self.device_table.item(row, 0)
+            data = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+            if isinstance(data, tuple) and data[:2] == selected_key:
+                self.device_table.selectRow(row)
+                break
+
+    def _on_hide_offline_toggled(self, _checked: bool) -> None:
+        selected = self._selected_device()
+        selected_key = (selected[0], selected[1]) if selected is not None else None
+        self._render_table()
+        self._restore_selection(selected_key)
 
     def _manage_selected(self) -> None:
         device = self._selected_device()

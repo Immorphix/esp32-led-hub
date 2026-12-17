@@ -93,6 +93,21 @@ def test_table_from_status(tab):
     assert widget.device_table.item(0, 4).text() == "#1"
 
 
+def test_hide_offline_and_standby_marking(tab):
+    widget, app, _link, _changes, _logs = tab
+    status = sample_status()
+    status["nodes"][1]["online"] = True
+    widget.update_status(status)
+    assert widget.device_table.rowCount() == 4
+    assert widget.device_table.item(2, 2).text() == "STANDBY"
+    assert widget.device_table.item(3, 2).text() == "STANDBY"
+    assert "standby-узлов: 1" in widget.devices_status.text()
+
+    widget.hide_offline.setChecked(True)
+    assert widget.device_table.rowCount() == 1
+    assert "скрыто: 3" in widget.devices_status.text()
+
+
 def test_scan_dedup_and_commands(tab):
     widget, _app, link, _changes, _logs = tab
     widget.scan_ble()

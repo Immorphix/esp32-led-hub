@@ -56,7 +56,7 @@
 - [ ] Проверить реальные 4 BLE-ленты на узле (на стенде только две)
 - [ ] Прошить второй узел (когда подключён) сборкой 2.3.0
 - [x] Живой тест микрофона с реальной речью (fake backend и offscreen — зелёные)
-- [ ] Скрытие/пометка standby-узла (`BLE 0/4`)
+- [x] Скрытие/пометка standby-узла (`BLE 0/4`) — метка STANDBY и чекбокс «Скрыть offline/standby» в «Устройствах»
 - [x] Индикатор трея
 - [x] Убрать legacy Tk `led_hub.py` после паритета
 
@@ -68,7 +68,7 @@
 - [ ] Шифрование ESP-NOW (PMK+LMK)
 - [ ] Статический MAC fallback из NVS
 - [x] `mac clear N` и настройка MAC лент в UI
-- [ ] Режим «один узел»/скрытие offline-карточек
+- [x] Режим «один узел»/скрытие offline-карточек — фильтр в таблице «Устройства»
 - [ ] (Опционально) проверка смены канала роутера 11 → 6 → назад
 
 ## Дубли узлов и BLE
@@ -85,7 +85,7 @@
 
 ## Тесты и инфра
 
-- [x] `pytest`: 173 passed (включая offscreen Qt, fake Vosk backend и вкладку устройств)
+- [x] `pytest`: 174 passed (включая offscreen Qt, fake Vosk backend и вкладку устройств)
 - [x] `tools/provision.py` (CH343 reset, nodeid, nodes)
 - [x] `tools/set_wifi.py` (скрытый ввод пароля)
 - [x] README, HANDOFF, RELEASE_NOTES v2.0.0 / v2.1.0

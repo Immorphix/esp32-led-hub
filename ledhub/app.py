@@ -28,6 +28,7 @@ class StripSlot:
     strip: int
     mac: str = ""
     online: bool = False
+    node_online: bool = False
     node_mac: str = ""
     power: bool = False
     bright: int = 100
@@ -313,6 +314,7 @@ def _slot_from_json(
         mac=mac,
         node_mac=node_mac,
         online=node_online and bool(raw.get("ble")),
+        node_online=node_online,
         power=bool(raw.get("power")),
         bright=_channel(raw.get("bright", 100), 100),
         rgb=(
