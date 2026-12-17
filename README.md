@@ -12,7 +12,7 @@
   `dist\LED_Hub\LED_Hub.exe`; работает по USB без сети.
 
 Последний релиз — **2.5.0** (PROTO 4, до 4 BLE-лент на узел).
-В `main` сейчас **2.5.8**.
+В `main` сейчас **2.5.9**.
 
 Что нового — в
 [GitHub Releases](https://github.com/Immorphix/esp32-led-hub/releases/tag/v2.5.0).
@@ -253,6 +253,22 @@ ping / ver / reboot / help
 
 Broadcast `HELLO` остаётся без шифрования (по нему узлы находят шлюз), а unicast-кадры (`Command`, `Status`, `Ack`, `HelloAck`) шифруются. `espnow` или `espnow key` показывают `encrypt=on/off` и ключ; `espnow key clear` снимает ключ (после `reboot`). Если ключ не совпадает, узел не сможет обменяться с шлюзом. Изменения ключа применяются только после перезагрузки.
 
+## OTA узлов через Wi-Fi шлюза
+
+Шлюз принимает бинарник узла по Wi-Fi (HTTP API) и передаёт его узлу по ESP-NOW порциями (`OtaBegin` → `OtaData` 64 Б → `OtaEnd`, с ACK и ретраями). Файл временно хранится в SPIFFS шлюза (`/node.ota`). Лимит — 3.5 МБ.
+
+Условия: узел online (есть в таблице шлюза), токен — `web_token` (serial `[WEB] token=...` или команда `web`).
+
+```powershell
+curl.exe -X POST --data-binary "@firmware\.pio\build\node\firmware.bin" `
+  "http://<IP-шлюза>/api/ota?token=<WEB_TOKEN>"
+
+curl.exe -X POST "http://<IP-шлюза>/api/ota/start?node=1&token=<WEB_TOKEN>"
+```
+Вместо `curl.exe` можно использовать `Invoke-WebRequest -Method Post -InFile ... -ContentType application/octet-stream`.
+
+Ответы JSON: `{"ok":true,"size":...}` на загрузку, `{"ok":true}` на старт; ошибки — `{"ok":false,"error":"..."}` с кодом 400/403/409/413. Прогресс и итог печатаются в serial шлюза: `[OTA] start node ...`, `[OTA] 131072/1232532`, `[OTA] complete node ...`, при ошибке `[OTA] abort: ...`. После `OtaEnd` узел проверяет образ (`esp_ota_end`), переключает загрузочный раздел и перезагружается. Во время OTA не выключайте питание узла и шлюза.
+
 ## Структура репозитория
 
 ```text
@@ -285,7 +301,7 @@ LED_Hub.spec            onedir-сборка Qt + Vosk
 - Слоты 3/4 по умолчанию свободны (`00:00:…`); MAC назначается как обычно:
   `node N mac 3 <mac>` / `mac clear 3`.
 
-- ESP-NOW по умолчанию без шифрования; включается общим ключом `espnow key` (см. «Шифрование ESP-NOW»). OTA не реализована.
+- ESP-NOW по умолчанию без шифрования; включается общим ключом `espnow key` (см. «Шифрование ESP-NOW»).
 - Пароль Wi-Fi хранится в NVS шлюза **открытым текстом**; NVS-шифрование
   не включено.
 - Для голоса нужна внешняя модель Vosk (~87 МБ); в exe она не входит.

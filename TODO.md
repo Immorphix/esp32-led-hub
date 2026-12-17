@@ -64,7 +64,7 @@
 
 - [x] HTTP-мастер, страница, `/api/state`, `/api/cmd`, токен
 - [x] WebSocket `/ws` (статус пушится; при обрыве — fallback на `/api/state` раз в 2 с)
-- [ ] OTA узлов через Wi-Fi шлюза
+- [x] OTA узлов через Wi-Fi шлюза — /api/ota (SPIFFS /node.ota) + /api/ota/start, ESP-NOW OtaBegin/Data/End/Ack
 - [x] Шифрование ESP-NOW (PMK+LMK) — ключ в NVS `espnow_key`, команды `espnow key ...`, broadcast HELLO без шифрования, unicast шифруется
 - [x] Статический MAC fallback из NVS — `node_mac_1..8`, restore offline при старте шлюза
 - [x] `mac clear N` и настройка MAC лент в UI

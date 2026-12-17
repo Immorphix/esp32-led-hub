@@ -17,6 +17,10 @@ enum class MsgType : uint8_t {
     Event = 6,     // событие (кнопка и т.п.)
     BleDevice = 7, // найденная BLE-лента (узел -> шлюз)
     SetStripMac = 8, // назначить MAC ленты (шлюз -> узел)
+    OtaBegin = 9,   // начало OTA: payload uint32_t size
+    OtaData = 10,   // блок OTA: payload 1..64 байта
+    OtaEnd = 11,    // конец OTA: проверка и переключение раздела
+    OtaAck = 12,    // ответ узла: payload[0] status (0=ok)
 };
 
 enum class CmdKind : uint8_t {

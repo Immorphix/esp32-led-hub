@@ -18,9 +18,11 @@
 #include "proto/frame.h"
 #include "proto/serial_proto.h"
 #ifdef ROLE_NODE
+#include <esp_ota_ops.h>
 #include "led/lednetwf.h"
 #endif
 #ifdef ROLE_GATEWAY
+#include <SPIFFS.h>
 #include "web/web_server.h"
 #endif
 
@@ -75,6 +77,20 @@ char g_webToken[65] = {};
 uint8_t g_savedNodeMac[ESPNOW_MAX_NODES][6] = {};
 bool g_savedNodeValid[ESPNOW_MAX_NODES] = {};
 
+bool g_otaActive = false;
+bool g_otaWaitAck = false;
+uint8_t g_otaNodeId = 0;
+uint8_t g_otaMac[6] = {};
+File g_otaFile;
+Frame g_otaFrame;
+uint16_t g_otaSeq = 0;
+uint32_t g_otaSize = 0;
+uint32_t g_otaSent = 0;
+uint32_t g_otaLastMs = 0;
+uint32_t g_otaLogAt = 0;
+uint8_t g_otaRetries = 0;
+uint8_t g_otaRequestNode = 0;
+
 void generateApPassword() {
     static const char alphabet[] =
         "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -125,6 +141,12 @@ uint32_t g_lastStatusMs = 0;
 const uint8_t* g_masterMac = nullptr;
 uint8_t g_masterMacCopy[6] = {};
 bool g_haveMaster = false;
+bool g_otaActive = false;
+esp_ota_handle_t g_otaHandle = 0;
+const esp_partition_t* g_otaPartition = nullptr;
+uint16_t g_otaNextSeq = 0;
+uint32_t g_otaWritten = 0;
+uint32_t g_otaRebootMs = 0;
 #endif
 
 // ---------- общие помощники ----------
@@ -299,6 +321,116 @@ void sendBleDevice(const BleDeviceInfo& device) {
     strncpy(payload.name, device.name, sizeof(payload.name) - 1);
     memcpy(frame.payload, &payload, sizeof(payload));
     g_link.send(g_masterMacCopy, frame, false);
+}
+
+void sendOtaAck(const uint8_t mac[6], uint16_t seq, uint8_t status) {
+    Frame ack;
+    ack.type = MsgType::OtaAck;
+    ack.node = g_selfId;
+    ack.seq = seq;
+    ack.len = 1;
+    ack.payload[0] = status;
+    g_link.send(mac, ack, false);
+}
+
+void abortNodeOta() {
+    if (g_otaActive && g_otaHandle != 0) {
+        esp_ota_abort(g_otaHandle);
+    }
+    g_otaActive = false;
+    g_otaHandle = 0;
+    g_otaPartition = nullptr;
+    g_otaNextSeq = 0;
+    g_otaWritten = 0;
+}
+
+void handleNodeOta(const Frame& frame, const uint8_t mac[6]) {
+    if (!g_haveMaster || std::memcmp(mac, g_masterMacCopy, 6) != 0) {
+        return;
+    }
+    switch (frame.type) {
+        case MsgType::OtaBegin: {
+            abortNodeOta();
+            if (frame.len < 4) {
+                sendOtaAck(mac, frame.seq, 2);
+                return;
+            }
+            uint32_t size = 0;
+            std::memcpy(&size, frame.payload, 4);
+            if (size == 0) {
+                sendOtaAck(mac, frame.seq, 2);
+                return;
+            }
+            g_otaPartition = esp_ota_get_next_update_partition(nullptr);
+            if (g_otaPartition == nullptr) {
+                sendOtaAck(mac, frame.seq, 3);
+                return;
+            }
+            if (esp_ota_begin(g_otaPartition, size, &g_otaHandle) != ESP_OK) {
+                g_otaHandle = 0;
+                g_otaPartition = nullptr;
+                sendOtaAck(mac, frame.seq, 4);
+                return;
+            }
+            g_otaActive = true;
+            g_otaNextSeq = static_cast<uint16_t>(frame.seq + 1);
+            g_otaWritten = 0;
+            g_otaRebootMs = 0;
+            sendOtaAck(mac, frame.seq, 0);
+            break;
+        }
+        case MsgType::OtaData: {
+            if (!g_otaActive) {
+                sendOtaAck(mac, frame.seq, 1);
+                return;
+            }
+            if (frame.seq != g_otaNextSeq) {
+                sendOtaAck(mac, frame.seq, 2);
+                return;
+            }
+            if (frame.len == 0 || frame.len > FRAME_MAX_PAYLOAD) {
+                sendOtaAck(mac, frame.seq, 2);
+                return;
+            }
+            if (esp_ota_write(g_otaHandle, frame.payload, frame.len) != ESP_OK) {
+                abortNodeOta();
+                sendOtaAck(mac, frame.seq, 5);
+                return;
+            }
+            g_otaWritten += frame.len;
+            ++g_otaNextSeq;
+            sendOtaAck(mac, frame.seq, 0);
+            break;
+        }
+        case MsgType::OtaEnd: {
+            if (!g_otaActive) {
+                sendOtaAck(mac, frame.seq, 1);
+                return;
+            }
+            esp_err_t err = esp_ota_end(g_otaHandle);
+            g_otaHandle = 0;
+            if (err != ESP_OK) {
+                g_otaActive = false;
+                g_otaPartition = nullptr;
+                sendOtaAck(mac, frame.seq, 5);
+                return;
+            }
+            err = esp_ota_set_boot_partition(g_otaPartition);
+            g_otaActive = false;
+            g_otaPartition = nullptr;
+            if (err != ESP_OK) {
+                sendOtaAck(mac, frame.seq, 5);
+                return;
+            }
+            sendOtaAck(mac, frame.seq, 0);
+            Serial.printf("[OTA] image accepted (%lu bytes), rebooting\n",
+                          static_cast<unsigned long>(g_otaWritten));
+            g_otaRebootMs = millis() + 500;
+            break;
+        }
+        default:
+            break;
+    }
 }
 
 void handleLocalSerial(const SerialCommand& cmd) {
@@ -561,6 +693,144 @@ void persistKnownNodeMacs() {
         std::memcpy(g_savedNodeMac[idx], node.mac, 6);
         g_savedNodeValid[idx] = true;
         Serial.printf("[NODES] saved static %u %s\n", node.id, text);
+    }
+}
+
+void sendOtaFrameToNode(const Frame& frame) {
+    g_otaFrame = frame;
+    g_otaWaitAck = true;
+    g_otaLastMs = millis();
+    g_otaRetries = 0;
+    g_link.send(g_otaMac, frame, false);
+}
+
+void abortGatewayOta(const char* why) {
+    if (g_otaFile) {
+        g_otaFile.close();
+    }
+    g_otaActive = false;
+    g_otaWaitAck = false;
+    g_otaRequestNode = 0;
+    Serial.printf("[OTA] abort: %s\n", why != nullptr ? why : "error");
+}
+
+bool startGatewayOta(uint8_t nodeId) {
+    if (g_otaActive) {
+        return false;
+    }
+    NodeInfo* node = g_registry.byId(nodeId);
+    if (node == nullptr || !node->online) {
+        Serial.printf("[OTA] node %u offline\n", static_cast<unsigned>(nodeId));
+        return false;
+    }
+    if (!SPIFFS.begin(false) || !SPIFFS.exists("/node.ota")) {
+        Serial.println("[OTA] /node.ota missing");
+        return false;
+    }
+    g_otaFile = SPIFFS.open("/node.ota", "r");
+    if (!g_otaFile) {
+        Serial.println("[OTA] open failed");
+        return false;
+    }
+    const uint32_t size = static_cast<uint32_t>(g_otaFile.size());
+    if (size == 0 || size > 3500000) {
+        g_otaFile.close();
+        Serial.println("[OTA] bad file size");
+        return false;
+    }
+    g_otaNodeId = nodeId;
+    std::memcpy(g_otaMac, node->mac, 6);
+    g_otaSize = size;
+    g_otaSent = 0;
+    g_otaSeq = 0;
+    g_otaRetries = 0;
+    g_otaLogAt = 131072;
+    g_otaActive = true;
+    g_otaWaitAck = false;
+    Frame begin;
+    begin.type = MsgType::OtaBegin;
+    begin.node = nodeId;
+    begin.seq = 0;
+    begin.len = 4;
+    std::memcpy(begin.payload, &size, 4);
+    sendOtaFrameToNode(begin);
+    Serial.printf("[OTA] start node %u size %lu\n", static_cast<unsigned>(nodeId),
+                  static_cast<unsigned long>(size));
+    return true;
+}
+
+void sendNextOtaData() {
+    uint8_t buf[FRAME_MAX_PAYLOAD] = {};
+    const size_t n = g_otaFile.read(buf, FRAME_MAX_PAYLOAD);
+    Frame frame;
+    frame.node = g_otaNodeId;
+    frame.seq = ++g_otaSeq;
+    if (n > 0) {
+        frame.type = MsgType::OtaData;
+        frame.len = static_cast<uint8_t>(n);
+        std::memcpy(frame.payload, buf, n);
+    } else {
+        frame.type = MsgType::OtaEnd;
+        frame.len = 0;
+    }
+    sendOtaFrameToNode(frame);
+}
+
+void handleGatewayOtaAck(const Frame& frame, const uint8_t mac[6]) {
+    if (!g_otaActive || !g_otaWaitAck) {
+        return;
+    }
+    if (std::memcmp(mac, g_otaMac, 6) != 0 || frame.seq != g_otaFrame.seq || frame.len < 1) {
+        return;
+    }
+    if (frame.payload[0] != 0) {
+        char why[32];
+        std::snprintf(why, sizeof(why), "node status %u", frame.payload[0]);
+        abortGatewayOta(why);
+        return;
+    }
+    g_otaWaitAck = false;
+    if (g_otaFrame.type == MsgType::OtaBegin) {
+        sendNextOtaData();
+        return;
+    }
+    if (g_otaFrame.type == MsgType::OtaData) {
+        g_otaSent += g_otaFrame.len;
+        if (g_otaSent >= g_otaLogAt) {
+            Serial.printf("[OTA] %lu/%lu\n", static_cast<unsigned long>(g_otaSent),
+                          static_cast<unsigned long>(g_otaSize));
+            g_otaLogAt += 131072;
+        }
+        sendNextOtaData();
+        return;
+    }
+    if (g_otaFrame.type == MsgType::OtaEnd) {
+        if (g_otaFile) {
+            g_otaFile.close();
+        }
+        g_otaActive = false;
+        g_otaWaitAck = false;
+        Serial.printf("[OTA] complete node %u (%lu bytes)\n", static_cast<unsigned>(g_otaNodeId),
+                      static_cast<unsigned long>(g_otaSize));
+    }
+}
+
+void pollGatewayOta(uint32_t now) {
+    if (!g_otaActive) {
+        if (g_otaRequestNode >= 1 && g_otaRequestNode <= ESPNOW_MAX_NODES) {
+            const uint8_t node = g_otaRequestNode;
+            g_otaRequestNode = 0;
+            startGatewayOta(node);
+        }
+        return;
+    }
+    if (g_otaWaitAck && now - g_otaLastMs >= 500) {
+        if (++g_otaRetries > 5) {
+            abortGatewayOta("ack timeout");
+            return;
+        }
+        g_otaLastMs = now;
+        g_link.send(g_otaMac, g_otaFrame, false);
     }
 }
 
@@ -866,6 +1136,11 @@ void handleFrame(const Frame& frame, const uint8_t mac[6], int8_t rssi) {
     }
 
 #ifdef ROLE_NODE
+    if (frame.type == MsgType::OtaBegin || frame.type == MsgType::OtaData ||
+        frame.type == MsgType::OtaEnd) {
+        handleNodeOta(frame, mac);
+        return;
+    }
     if (frame.type == MsgType::SetStripMac && frame.len >= sizeof(SetMacPayload)) {
         memcpy(g_masterMacCopy, mac, 6);
         g_haveMaster = true;
@@ -896,6 +1171,10 @@ void handleFrame(const Frame& frame, const uint8_t mac[6], int8_t rssi) {
 #endif
 
 #ifdef ROLE_GATEWAY
+    if (frame.type == MsgType::OtaAck) {
+        handleGatewayOtaAck(frame, mac);
+        return;
+    }
     if (frame.type == MsgType::BleDevice) {
         if (frame.len >= sizeof(BleDevicePayload)) {
             BleDevicePayload payload;
@@ -1050,6 +1329,26 @@ void setupRadio() {
 
 }  // namespace
 
+#ifdef ROLE_GATEWAY
+bool gatewayOtaRequest(uint8_t nodeId) {
+    if (nodeId < 1 || nodeId > ESPNOW_MAX_NODES) {
+        return false;
+    }
+    if (g_otaActive || g_otaRequestNode != 0) {
+        return false;
+    }
+    if (!SPIFFS.begin(false) || !SPIFFS.exists("/node.ota")) {
+        return false;
+    }
+    NodeInfo* node = g_registry.byId(nodeId);
+    if (node == nullptr || !node->online) {
+        return false;
+    }
+    g_otaRequestNode = nodeId;
+    return true;
+}
+#endif
+
 void setup() {
     g_prefs.begin("ledhub", false);
     String savedEspNowKey = g_prefs.getString("espnow_key", "");
@@ -1119,6 +1418,10 @@ void loop() {
     pollSerial();
     pollIncoming();
 #ifdef ROLE_NODE
+    if (g_otaRebootMs != 0 && static_cast<int32_t>(millis() - g_otaRebootMs) >= 0) {
+        g_otaRebootMs = 0;
+        ESP.restart();
+    }
     if (g_haveMaster && millis() - g_lastMasterMs > NODE_TIMEOUT_MS) {
         g_haveMaster = false;
         Serial.println("[WIFI] master lost, scanning channels");
@@ -1170,5 +1473,6 @@ void loop() {
         webSetStatusJson(webJson);
     }
     webPoll();
+    pollGatewayOta(millis());
 #endif
 }
