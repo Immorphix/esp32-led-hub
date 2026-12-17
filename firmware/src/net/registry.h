@@ -50,6 +50,8 @@ public:
     const NodeInfo* byId(uint8_t id) const;
     const NodeInfo* byMac(const uint8_t mac[6]) const;
     NodeInfo* upsert(const uint8_t mac[6]);
+    // Статическая запись известного узла (MAC из NVS), изначально offline.
+    NodeInfo* addKnown(uint8_t id, const uint8_t mac[6]);
     size_t onlineCount() const;
     size_t count() const;
     const NodeInfo& at(size_t index) const;

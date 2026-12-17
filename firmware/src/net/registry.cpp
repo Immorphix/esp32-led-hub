@@ -92,6 +92,30 @@ NodeInfo* NodeRegistry::upsert(const uint8_t mac[6]) {
     return nullptr;
 }
 
+NodeInfo* NodeRegistry::addKnown(uint8_t id, const uint8_t mac[6]) {
+    if (id < 1 || id > ESPNOW_MAX_NODES || mac == nullptr) {
+        return nullptr;
+    }
+    if (NodeInfo* existing = byMac(mac)) {
+        return existing;
+    }
+    if (byId(id) != nullptr) {
+        return nullptr;
+    }
+    for (auto& node : nodes_) {
+        if (node.used) {
+            continue;
+        }
+        node = NodeInfo{};
+        node.used = true;
+        node.id = id;
+        std::memcpy(node.mac, mac, 6);
+        node.online = false;
+        return &node;
+    }
+    return nullptr;
+}
+
 bool NodeRegistry::handle(const Frame& frame, const uint8_t mac[6], int8_t rssi) {
     if (link_ == nullptr) {
         return false;

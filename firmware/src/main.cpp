@@ -72,6 +72,8 @@ char g_wifiSsid[33] = {};
 char g_wifiPass[65] = {};
 char g_apPass[65] = {};
 char g_webToken[65] = {};
+uint8_t g_savedNodeMac[ESPNOW_MAX_NODES][6] = {};
+bool g_savedNodeValid[ESPNOW_MAX_NODES] = {};
 
 void generateApPassword() {
     static const char alphabet[] =
@@ -539,6 +541,27 @@ bool parseMacBytes(const char* text, uint8_t out[6]) {
 void formatMacText(const uint8_t mac[6], char out[18]) {
     snprintf(out, 18, "%02X:%02X:%02X:%02X:%02X:%02X",
              mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+}
+
+void persistKnownNodeMacs() {
+    for (const NodeInfo& node : g_registry) {
+        if (!node.online || node.id < 1 || node.id > ESPNOW_MAX_NODES) {
+            continue;
+        }
+        const uint8_t idx = static_cast<uint8_t>(node.id - 1);
+        if (g_savedNodeValid[idx] &&
+            std::memcmp(g_savedNodeMac[idx], node.mac, 6) == 0) {
+            continue;
+        }
+        char text[18];
+        formatMacText(node.mac, text);
+        char key[16];
+        std::snprintf(key, sizeof(key), "node_mac_%u", node.id);
+        g_prefs.putString(key, text);
+        std::memcpy(g_savedNodeMac[idx], node.mac, 6);
+        g_savedNodeValid[idx] = true;
+        Serial.printf("[NODES] saved static %u %s\n", node.id, text);
+    }
 }
 
 int startBleScan(uint8_t onlyNode) {
@@ -1073,6 +1096,18 @@ void setup() {
                   baud);
 #else
     g_registry.begin(&g_link, true, 0, FW_VERSION);
+    for (uint8_t id = 1; id <= ESPNOW_MAX_NODES; ++id) {
+        char key[16];
+        std::snprintf(key, sizeof(key), "node_mac_%u", id);
+        String saved = g_prefs.getString(key, "");
+        uint8_t mac[6] = {};
+        if (saved.length() == 17 && parseMacBytes(saved.c_str(), mac)) {
+            if (g_registry.addKnown(id, mac) != nullptr) {
+                std::memcpy(g_savedNodeMac[id - 1], mac, 6);
+                g_savedNodeValid[id - 1] = true;
+            }
+        }
+    }
     if (!webBegin(&g_registry, routeCommand, g_webToken)) {
         Serial.println("[ERR] http server start failed");
     }
@@ -1127,6 +1162,7 @@ void loop() {
     static uint32_t lastSnapshotMs = 0;
     if (millis() - lastSnapshotMs >= WEB_STATUS_REFRESH_MS) {
         lastSnapshotMs = millis();
+        persistKnownNodeMacs();
         static char webJson[WEB_STATUS_JSON_MAX];
         format_gateway_status_json(webJson, sizeof(webJson), g_registry, g_baud, millis(),
                                    static_cast<uint32_t>(ESP.getFreeHeap()), "ALT",
