@@ -150,6 +150,7 @@ class SerialLink:
         self._running = threading.Event()
         self._connected = False
         self._baud_raise_failed = False
+        self._negotiating = False
         self._last_status_sent = 0.0
         self._state = LinkState(False)
 
@@ -184,7 +185,7 @@ class SerialLink:
         """Отправляет строку. False — нет связи."""
         with self._lock:
             ser = self._serial
-            if not ser or not self._connected:
+            if not ser or not self._connected or self._negotiating:
                 if command not in ("status", "status json"):
                     self._log(f"(нет связи) {command}")
                 return False
@@ -284,58 +285,64 @@ class SerialLink:
         ser = self._serial
         if self._baud_raise_failed or self.last_baud == NEGOTIATED_BAUD or ser is None:
             return
+        with self._lock:
+            self._negotiating = True
         try:
-            ser.write(f"baud {NEGOTIATED_BAUD}\n".encode("utf-8"))
-            ser.flush()
-        except Exception:  # noqa: BLE001
-            self._baud_raise_failed = True
-            return
-
-        deadline = time.monotonic() + BAUD_ACK_TIMEOUT
-        buf = b""
-        while time.monotonic() < deadline:
             try:
-                chunk = ser.read(ser.in_waiting or 1)
+                ser.write(f"baud {NEGOTIATED_BAUD}\n".encode("utf-8"))
+                ser.flush()
             except Exception:  # noqa: BLE001
-                break
-            if chunk:
-                buf += chunk
-                if BAUD_OK_MARKER in buf:
+                self._baud_raise_failed = True
+                return
+
+            deadline = time.monotonic() + BAUD_ACK_TIMEOUT
+            buf = b""
+            while time.monotonic() < deadline:
+                try:
+                    chunk = ser.read(ser.in_waiting or 1)
+                except Exception:  # noqa: BLE001
                     break
-        else:
-            self._baud_raise_failed = True
-            return
+                if chunk:
+                    buf += chunk
+                    if BAUD_OK_MARKER in buf:
+                        break
+            else:
+                self._baud_raise_failed = True
+                return
 
-        if BAUD_OK_MARKER not in buf:
-            self._baud_raise_failed = True
-            return
+            if BAUD_OK_MARKER not in buf:
+                self._baud_raise_failed = True
+                return
 
-        device = self.last_port
-        try:
-            ser.close()
-        except Exception:  # noqa: BLE001
-            pass
-        try:
-            new_ser = serial.Serial(device, NEGOTIATED_BAUD, timeout=READ_TIMEOUT, write_timeout=0.5)
-        except Exception:  # noqa: BLE001
-            self._baud_raise_failed = True
-            self._drop("Не удалось открыть порт на высокой скорости")
-            return
-        prepare_port(new_ser)
-        time.sleep(0.6)
-        if not probe_board(new_ser):
+            device = self.last_port
             try:
-                new_ser.close()
+                ser.close()
             except Exception:  # noqa: BLE001
                 pass
-            self._baud_raise_failed = True
-            self._drop("Плата не ответила на высокой скорости")
-            return
-        with self._lock:
-            self._serial = new_ser
-            self._connected = True
-        self.last_baud = NEGOTIATED_BAUD
-        self._emit_state(LinkState(True, device, NEGOTIATED_BAUD, f"Порт: {device} @ {NEGOTIATED_BAUD} бод"))
+            try:
+                new_ser = serial.Serial(device, NEGOTIATED_BAUD, timeout=READ_TIMEOUT, write_timeout=0.5)
+            except Exception:  # noqa: BLE001
+                self._baud_raise_failed = True
+                self._drop("Не удалось открыть порт на высокой скорости")
+                return
+            prepare_port(new_ser)
+            time.sleep(0.6)
+            if not probe_board(new_ser):
+                try:
+                    new_ser.close()
+                except Exception:  # noqa: BLE001
+                    pass
+                self._baud_raise_failed = True
+                self._drop("Плата не ответила на высокой скорости")
+                return
+            with self._lock:
+                self._serial = new_ser
+                self._connected = True
+            self.last_baud = NEGOTIATED_BAUD
+            self._emit_state(LinkState(True, device, NEGOTIATED_BAUD, f"Порт: {device} @ {NEGOTIATED_BAUD} бод"))
+        finally:
+            with self._lock:
+                self._negotiating = False
         self.send("status")
 
     def _worker(self) -> None:
