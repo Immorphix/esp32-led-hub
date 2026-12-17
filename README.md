@@ -1,4 +1,4 @@
-# ESP32-S3 LED Hub 2.5
+# ESP32-S3 LED Hub 2.6
 
 Управление BLE-лентами LEDnetWF через ESP32-S3: шлюз + узлы по ESP-NOW,
 веб-мастер на шлюзе и настольное приложение на PySide6.
@@ -11,11 +11,11 @@
 - **Приложение** — `python -m ledhub` (PySide6) или готовый
   `dist\LED_Hub\LED_Hub.exe`; работает по USB без сети.
 
-Последний релиз — **2.5.0** (PROTO 4, до 4 BLE-лент на узел).
-В `main` сейчас **2.5.10**.
+Последний релиз — **2.6.0** (PROTO 4, до 4 BLE-лент на узел, WebSocket, OTA узлов и шифрование ESP-NOW).
+В `main` сейчас **2.6.0**.
 
 Что нового — в
-[GitHub Releases](https://github.com/Immorphix/esp32-led-hub/releases/tag/v2.5.0).
+[GitHub Releases](https://github.com/Immorphix/esp32-led-hub/releases/tag/v2.6.0).
 
 ## Что умеет
 
@@ -24,6 +24,8 @@
 - Автопоиск узлов: шлюз рассылает `HELLO`, узел отвечает `HELLO_ACK`
   (MAC, прошивка, число лент); offline через 6 с.
 - Шлюз запоминает MAC найденных узлов в NVS (`node_mac_1`…`node_mac_8`) и после перезагрузки показывает их offline до первого `HELLO_ACK`/`STATUS` (статический MAC fallback).
+- Опциональное шифрование ESP-NOW (PMK+LMK) общим ключом в NVS (`espnow_key`, команды `espnow key ...`).
+- Веб-статус по WebSocket `/ws` (при обрыве — опрос `/api/state` раз в 2 с) и OTA узлов через Wi-Fi шлюза (`/api/ota`, `/api/ota/start`, до 3.5 МБ).
 - Прикладной ACK и 3 ретрая команд; дедуп статусов.
 - Узлы сами находят канал шлюза: если роутер сменил канал, узел пересканирует
   эфир и вернётся к мастеру.
@@ -134,8 +136,8 @@ python -m esptool --chip esp32s3 --port COM(N) --baud 115200 `
 
 Для узлов те же адреса, но путь `.pio\build\node` и порт `COM(N)` или `COM(N)`:
 `--port COM(N)` вместо `--port COM(N)`, а в путях `.pio\build\gateway` → `.pio\build\node`.
-Готовые архивы `ledhub-2.5.0-gateway.zip` и `ledhub-2.5.0-node.zip` лежат
-в GitHub Releases (2.5.0) — внутри те же четыре `.bin` и адреса выше.
+Готовые архивы `ledhub-2.6.0-gateway.zip` и `ledhub-2.6.0-node.zip` лежат
+в GitHub Releases (2.6.0) — внутри те же четыре `.bin` и адреса выше.
 
 После прошивки раздайте узлам номера (шлюз должен быть запущен):
 
@@ -289,9 +291,9 @@ run_ledhub.py           точка входа для PyInstaller
 LED_Hub.spec            onedir-сборка Qt + Vosk
 ```
 
-## Ограничения 2.5
+## Ограничения 2.6
 
-- `PROTO_VERSION 4`: шлюз и все узлы прошиваются одной сборкой 2.5.
+- `PROTO_VERSION 4`: шлюз и все узлы прошиваются одной сборкой 2.6.
 - **NimBLE и 4 ленты — экспериментально.** По умолчанию NimBLE-Arduino держит
   3 BLE-соединения; для 4 лимит поднят принудительно через
   `include/nim_override.h` (`CONFIG_BT_NIMBLE_MAX_CONNECTIONS=4`, host
@@ -303,7 +305,7 @@ LED_Hub.spec            onedir-сборка Qt + Vosk
 - Слоты 3/4 по умолчанию свободны (`00:00:…`); MAC назначается как обычно:
   `node N mac 3 <mac>` / `mac clear 3`.
 
-- ESP-NOW по умолчанию без шифрования; включается общим ключом `espnow key` (см. «Шифрование ESP-NOW»).
+- ESP-NOW по умолчанию без шифрования; включается общим ключом `espnow key` (см. «Шифрование ESP-NOW»); живой обмен с включённым шифрованием на стенде ещё не проверялся.
 - Пароль Wi-Fi хранится в NVS шлюза **открытым текстом**; NVS-шифрование
   не включено.
 - Для голоса нужна внешняя модель Vosk (~87 МБ); в exe она не входит.

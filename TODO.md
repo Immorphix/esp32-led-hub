@@ -22,6 +22,7 @@
 - [x] Фикс двойного масштабирования: `rgb` базовый + `bri`, масштабирует прошивка
 - [x] Релиз v2.0.0 (тег `eca49f7`, release notes, zip gateway/node)
 - [x] README переписан под 2.0 (прошивка, provision, set_wifi, поиск IP, веб)
+- [x] Релиз v2.6.0: тег, GitHub Release, zip gateway/node, SHA-256 в релиз-нотах
 
 ## Ближайшее (P2 + протокол)
 
@@ -64,8 +65,8 @@
 
 - [x] HTTP-мастер, страница, `/api/state`, `/api/cmd`, токен
 - [x] WebSocket `/ws` (статус пушится; при обрыве — fallback на `/api/state` раз в 2 с)
-- [x] OTA узлов через Wi-Fi шлюза — /api/ota (SPIFFS /node.ota) + /api/ota/start, ESP-NOW OtaBegin/Data/End/Ack
-- [x] Шифрование ESP-NOW (PMK+LMK) — ключ в NVS `espnow_key`, команды `espnow key ...`, broadcast HELLO без шифрования, unicast шифруется
+- [x] OTA узлов через Wi-Fi шлюза — /api/ota (SPIFFS /node.ota) + /api/ota/start, ESP-NOW OtaBegin/Data/End/Ack — проверено на железе (2.5.10): 2 прогона, переключение слота, возврат ONLINE
+- [x] Шифрование ESP-NOW (PMK+LMK) — ключ в NVS `espnow_key`, команды `espnow key ...`, broadcast HELLO без шифрования, unicast шифруется (живой тест не проводился)
 - [x] Статический MAC fallback из NVS — `node_mac_1..8`, restore offline при старте шлюза
 - [x] `mac clear N` и настройка MAC лент в UI
 - [x] Режим «один узел»/скрытие offline-карточек — фильтр в таблице «Устройства»

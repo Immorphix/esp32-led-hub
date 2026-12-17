@@ -1,4 +1,4 @@
-# LED Hub — handoff (2026-12-08, после STA/APSTA и BLE-статуса)
+# LED Hub — handoff (2026-12-17, релиз 2.6.0)
 
 Этот файл — точка входа для нового чата. Сначала прочитать его и `TODO.md`,
 затем `git log --oneline -8 && git status --short`.
@@ -44,7 +44,7 @@
 - PlatformIO pioarduino `61.04.00` (Arduino core 4.0.0 / IDF 6.1), NimBLE 2.6,
   `partitions_16mb.csv`; env `gateway` (USB+SoftAP+ESP-NOW+HTTP, без BLE) и
   `node` (BLE-ленты+ESP-NOW, без web).
-- Сборка 2.3.0-dev: gateway RAM 22.3% / Flash 16.8%, node 17.4% / 19.3%.
+- Сборка 2.6.0: gateway и node собираются PlatformIO (pioarduino 61.04.00); на железе (2.5.10) проверены OTA узла и возврат ONLINE после перезагрузки.
 - STA: `WiFi.mode(WIFI_AP_STA)`, `WiFi.begin` из NVS; узлы при потере мастера
   >6 с сканируют каналы 1..11 по 500 мс (world-safe country `"01"`) и находят
   шлюз.
@@ -81,21 +81,15 @@
   консоль, иначе `UnicodeEncodeError`.
 - pyserial/DTR: см. «Важно перед любыми действиями».
 
-## Осталось по прошивке (ревью `embedded-review`/`review-hw`)
+## Прошивка: статус и остатки
 
-- **P1 исправлен:** длинный `wifi pass`/ошибка разбора больше не эхоит пароль
-  в serial; парсер принимает 64-hex PSK; `wifi status` работает; `ssidfoo`
-  не принимается.
-- **P2 — сделать:**
-  1. `wifi off`: `WiFi.disconnect(true, true)` + `WiFi.mode(WIFI_AP)`.
-  2. Общий `startSta()`: `WiFi.disconnect()` перед `WiFi.begin`, подключаться
-     только когда SSID и пароль оба непустые.
-  3. Node `setupRadio`: `WiFi.persistent(false)`, `setAutoReconnect(false)`,
-     сбросить устаревшие STA-креды.
-  4. Проверять `esp_err_t` от `esp_wifi_set_channel()` при сканировании.
-  5. `set_wifi.py`: читать до `connected`/`ERR`, проверять `ssid saved`/`pass saved`.
-- **P3:** NVS-пароль plaintext; при дублях команды на узел без BLE
-  меняют только его логическое состояние.
+- P1/P2 ревью закрыты: парсер `wifi` не эхоит пароль, `wifi off` и `startSta`
+  устойчивы, `set_wifi.py` ждёт `saved`/`connected`, канал проверяется по `esp_err_t`.
+- OTA узлов и статический MAC fallback проверены на железе (2.5.10):
+  два полных OTA-прогона, переключение `ota_0`/`ota_1`, возврат ONLINE.
+- **P3:** не тримить пробелы в SSID/пароле; NVS-пароль Wi-Fi plaintext.
+- **Не проверялось на живом железе:** 4 одновременные BLE-ленты (на стенде две),
+  шифрованный ESP-NOW (`espnow key`), смена канала роутера 11 → 6 → назад.
 
 ## Python и Qt
 
@@ -126,7 +120,7 @@
 - **Трей:** окно сворачивается в системный трей (иконка-кольцо), меню
   «Открыть»/«Выход», двойной клик возвращает окно; в offscreen не создаётся.
 - **PyInstaller:** `run_ledhub.py` + `LED_Hub.spec` (onedir, PySide6, Vosk
-  DLL), `build_exe.bat`; модель внешняя. Тесты — **168 зелёных**, включая
+  DLL), `build_exe.bat`; модель внешняя. Тесты — **174 зелёных**, включая
   offscreen Qt, вкладку устройств, трей и блокировку второго экземпляра.
 - Legacy Tk-клиент перенесён в `tests/legacy_led_hub.py` и используется
   только characterization-тестами; приложение его не импортирует.
@@ -134,11 +128,13 @@
 
 ## Git / релиз
 
-- **main** — Qt-голос, анимации, PyInstaller, устройства, трей, прошивка
-  2.4.x (4 ленты, `PROTO_VERSION 4`, не релиз). Роли на стенде менялись
-  (gateway/узел 1 — на разных COM-портах, см. диспетчер устройств Windows);
-  второй узел может отсутствовать.
-  Платы прошиты 2.3.0-dev.
+- **main** — релиз **2.6.0** (`PROTO_VERSION 4`): 4 ленты на узел, WebSocket
+  `/ws`, опциональное шифрование ESP-NOW, статический MAC fallback из NVS,
+  OTA узлов через Wi-Fi шлюза. Платы на стенде прошиты 2.5.10 (2.6.0 — та же
+  функциональность с новой версией).
+- **v2.6.0** — тег на `main`, GitHub Release с ассетами
+  `ledhub-2.6.0-{gateway,node}.zip` (SHA-256 в релиз-нотах):
+  https://github.com/Immorphix/esp32-led-hub/releases/tag/v2.6.0
 - **v2.2.0** — тег на `main`, GitHub Release с ассетами
   `ledhub-2.2.0-{gateway,node}.zip` (SHA-256 в релиз-нотах):
   https://github.com/Immorphix/esp32-led-hub/releases/tag/v2.2.0
@@ -146,14 +142,15 @@
   2026-12-08 с ассетами `ledhub-2.1.0-{gateway,node}.zip` (SHA-256 в
   релиз-нотах). Архивы есть только в GitHub Releases, локальных копий нет.
 - v2.0.0 — тег `eca49f7`, GitHub Release с gateway/node zip.
-- `README.md` — под 2.3 (dev): прошивка, provision, set_wifi, поиск IP,
-  веб-мастер, дубли/BLE-арбитраж, NVS-пароль, Qt-голос/анимации/устройства
-  и сборка `.exe`.
+- `README.md` — под 2.6.0: прошивка, provision, set_wifi, поиск IP,
+  веб-мастер (WebSocket `/ws`, OTA, ESP-NOW и NVS-секреты), дубли/BLE-арбитраж,
+  Qt-голос/анимации/устройства и сборка `.exe`.
 
 ## Следующие шаги (порядок)
 
 1. P3: пробелы в SSID/пароле.
-2. (Опционально) проверить смену канала роутера: 11 → 6 → узлы должны
+2. Живой тест: 4 BLE-ленты (нужен стенд с 4 лентами) и шифрованный ESP-NOW.
+3. (Опционально) проверить смену канала роутера: 11 → 6 → узлы должны
    пересканировать и вернуться; вернуть Auto. Живой `wifi off` — только
    когда пароль Wi-Fi под рукой (команда стирает сохранённую сеть).
 
