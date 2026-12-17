@@ -52,7 +52,7 @@ class AnimationController(QObject):
 
     def start_fade(self, target: int, rgb=None, duration_sec: int = DEFAULT_FADE_SEC) -> bool:
         self.cancel()
-        state = self.app.strips[(target or 1) - 1]
+        state = self.app.slot_state(target or 1)
         base = tuple(rgb) if rgb is not None else state.rgb
         self.app.set_power(target, True)
         self.app.set_color(target, base)

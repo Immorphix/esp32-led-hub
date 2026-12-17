@@ -122,3 +122,23 @@ def test_control_tab_voice_buttons(qapp):
     assert "Выключить микрофон" in tab.mic_button.text()
     tab.set_voice_last("включи свет")
     assert "включи свет" in tab.voice_last.text()
+
+
+def test_fade_works_for_third_strip(qapp):
+    app, sender = make_app()
+    app.update_nodes(
+        [
+            {
+                "id": 1,
+                "online": True,
+                "strips": [
+                    {"id": i, "ble": False, "bleMac": "00:00:00:00:00:00"}
+                    for i in range(1, 5)
+                ],
+            }
+        ]
+    )
+    controller = AnimationController(app)
+    assert controller.start_fade(3, (10, 20, 30), 1.0)
+    assert sender.commands[:2] == ["node 1 3 on", "node 1 3 rgb 10 20 30"]
+    controller.cancel()
