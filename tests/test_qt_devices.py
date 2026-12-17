@@ -154,3 +154,17 @@ def test_main_window_parses_status_json(qapp, tmp_path):
     ]
     assert window.control.target_combo.count() == 5
     window.close()
+
+
+def test_table_from_status_four_strips(tab):
+    widget, _app, _link, _changes, _logs = tab
+    status = sample_status()
+    status["nodes"][0]["strips"] = [
+        {"id": 1, "ble": True, "bleMac": "AA:BB:CC:DD:EE:01"},
+        {"id": 2, "ble": False, "bleMac": "00:00:00:00:00:00"},
+        {"id": 3, "ble": False, "bleMac": "00:00:00:00:00:00"},
+        {"id": 4, "ble": False, "bleMac": "00:00:00:00:00:00"},
+    ]
+    widget.update_status(status)
+    assert widget.device_table.rowCount() == 6
+    assert widget.device_table.item(3, 4).text() == "#4"

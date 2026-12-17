@@ -11,7 +11,7 @@
 - **Приложение** — `python -m ledhub` (PySide6) или готовый
   `dist\LED_Hub\LED_Hub.exe`; работает по USB без сети.
 
-Последний релиз — **2.2.0** (PROTO 3, две ленты). В `main` сейчас **2.4.4**:
+Последний релиз — **2.2.0** (PROTO 3, две ленты). В `main` сейчас **2.4.5**:
 до 4 BLE-лент на узел и `PROTO_VERSION 4`; релиз ещё не выпущен.
 
 Что нового в 2.2.0 — в
@@ -255,7 +255,7 @@ ledhub/                 Python-ядро и Qt-оболочка
 firmware/src/           прошивка gateway/node (PlatformIO)
   proto/ net/ led/ web/
 tools/                  provision.py, set_wifi.py
-tests/                  168 тестов (pytest), включая offscreen Qt и устройства
+tests/                  170 тестов (pytest), включая offscreen Qt и устройства
 run_ledhub.py           точка входа для PyInstaller
 LED_Hub.spec            onedir-сборка Qt + Vosk
 ```

@@ -85,7 +85,7 @@
 
 ## Тесты и инфра
 
-- [x] `pytest`: 168 passed (включая offscreen Qt, fake Vosk backend и вкладку устройств)
+- [x] `pytest`: 170 passed (включая offscreen Qt, fake Vosk backend и вкладку устройств)
 - [x] `tools/provision.py` (CH343 reset, nodeid, nodes)
 - [x] `tools/set_wifi.py` (скрытый ввод пароля)
 - [x] README, HANDOFF, RELEASE_NOTES v2.0.0 / v2.1.0

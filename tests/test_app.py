@@ -212,3 +212,45 @@ def test_slot_state_comes_from_json():
     assert state.power is True
     assert state.bright == 40
     assert state.rgb == (10, 20, 30)
+
+
+def test_update_nodes_four_strips_per_node():
+    app, sender = make_app()
+    app.update_nodes(
+        [
+            {
+                "id": 1,
+                "mac": "AA:AA:AA:AA:AA:01",
+                "online": True,
+                "strips": [
+                    {
+                        "id": 1,
+                        "ble": True,
+                        "bleMac": "AA:BB:CC:DD:EE:01",
+                        "power": True,
+                        "bright": 40,
+                        "r": 10,
+                        "g": 20,
+                        "b": 30,
+                    },
+                    {"id": 2, "ble": False, "bleMac": "00:00:00:00:00:00"},
+                    {"id": 3, "ble": False, "bleMac": "00:00:00:00:00:00"},
+                    {"id": 4, "ble": False, "bleMac": "00:00:00:00:00:00"},
+                ],
+            }
+        ]
+    )
+    assert [(slot.node, slot.strip) for slot in app.slots] == [
+        (1, 1),
+        (1, 2),
+        (1, 3),
+        (1, 4),
+    ]
+    assert app.target_prefix(4) == "node 1 4 "
+    app.set_power(0, True)
+    assert sender.commands == [
+        "node 1 1 on",
+        "node 1 2 on",
+        "node 1 3 on",
+        "node 1 4 on",
+    ]
