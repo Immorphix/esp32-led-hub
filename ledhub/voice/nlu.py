@@ -34,7 +34,7 @@ CYCLE_ROOTS = ("перелив", "мига")
 GATE_ROOTS = (
     "включ", "выключ", "вруб", "выруб", "зажг", "погас", "гас",
     "отключ", "туш", "потуш", "ярк", "свет", "цвет", "перелив", "мига",
-    "потухн", "затухн", "затухан",
+    "потухн", "затухн", "затухан", "сделай", "дай",
 )
 
 NUMBER_WORDS: dict[str, int] = {
@@ -131,13 +131,14 @@ def colors_in(text: str) -> list[tuple[str, RGB]]:
 
 
 def looks_like_voice_command(text: str, strip_names: Sequence[str], partial: bool = False) -> bool:
-    """Быстрая проверка, что в тексте есть команда, имя ленты или цвет."""
+    """Быстрая проверка, что в тексте есть команда или имя ленты.
+
+    Цвет сам по себе командой не считается: он учитывается через корни команд.
+    """
     norm = normalize_text(text)
     if not norm:
         return False
     if any(name_matches(name, norm) for name in strip_names):
-        return True
-    if colors_in(norm):
         return True
     if not has_root(norm, GATE_ROOTS):
         return False
@@ -147,11 +148,10 @@ def looks_like_voice_command(text: str, strip_names: Sequence[str], partial: boo
     return True
 
 
-def _find_brightness(words: set[str]) -> int | None:
-    found = next((num for word, num in NUMBER_WORDS.items() if word in words), None)
-    if found is not None:
-        return found
+def _find_brightness(words: Sequence[str]) -> int | None:
     for word in words:
+        if word in NUMBER_WORDS:
+            return NUMBER_WORDS[word]
         if word.isdigit() and 0 <= int(word) <= 100:
             return int(word)
     return None
@@ -209,9 +209,9 @@ def parse_command(text: str, strip_names: Sequence[str]) -> VoiceCommand:
     else:
         target = 0
 
-    brightness = _find_brightness(words)
-    if is_fade:
-        # В командах про затухание число — это длительность, а не яркость.
+    brightness = _find_brightness(norm.split())
+    if is_fade or is_cycle:
+        # В командах про затухание/переливание число — это длительность, а не яркость.
         brightness = None
 
     colors = colors_in(norm)
@@ -248,7 +248,12 @@ def parse_command(text: str, strip_names: Sequence[str]) -> VoiceCommand:
             if rgb != c1:
                 c2 = rgb
                 break
-        actions.append(Action("cycle", {"c1": c1, "c2": c2, "duration": CYCLE_DURATION_SEC}))
+        has_explicit_duration = any(
+            word in DURATION_WORDS or (word.isdigit() and 1 <= int(word) <= 3600)
+            for word in norm.split()
+        )
+        cycle_duration = duration if has_explicit_duration else CYCLE_DURATION_SEC
+        actions.append(Action("cycle", {"c1": c1, "c2": c2, "duration": cycle_duration}))
         return VoiceCommand(text, norm, target, matched, tuple(actions))
 
     if color is not None:

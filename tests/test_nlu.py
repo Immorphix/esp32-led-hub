@@ -110,3 +110,23 @@ def test_gate_accepts_fade_phrases(phrase, duration):
     cmd = nlu.parse_command(phrase, names)
     assert kinds(cmd) == ["fade"], phrase
     assert cmd.actions[0].params["duration"] == duration, phrase
+
+
+def test_gate_rejects_color_only_background_phrase():
+    assert not nlu.looks_like_voice_command("красное платье", ["зал", "кухня"])
+    assert not nlu.looks_like_voice_command("мне нравится синий", ["зал", "кухня"])
+    assert nlu.looks_like_voice_command("сделай синим", ["зал", "кухня"])
+    assert nlu.looks_like_voice_command("дай красный", ["зал", "кухня"])
+
+
+def test_cycle_duration_and_no_brightness():
+    cmd = nlu.parse_command("перелив на 30 секунд", [])
+    assert kinds(cmd) == ["cycle"]
+    assert cmd.actions[0].params["duration"] == 30
+    cmd_default = nlu.parse_command("переливайся", [])
+    assert cmd_default.actions[0].params["duration"] == nlu.CYCLE_DURATION_SEC
+
+
+def test_brightness_uses_word_order():
+    cmd = nlu.parse_command("яркость пятьдесят двадцать", [])
+    assert cmd.actions[0].params["value"] == 50
