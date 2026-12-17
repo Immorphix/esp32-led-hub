@@ -254,3 +254,25 @@ def test_update_nodes_four_strips_per_node():
         "node 1 3 on",
         "node 1 4 on",
     ]
+
+
+def test_snapshot_keeps_all_four_strip_states():
+    app, sender = make_app()
+    app.update_nodes(
+        [
+            {
+                "id": 1,
+                "mac": "AA:AA:AA:AA:AA:01",
+                "online": True,
+                "strips": [
+                    {"id": i, "ble": False, "bleMac": "00:00:00:00:00:00"}
+                    for i in (1, 2, 3, 4)
+                ],
+            }
+        ]
+    )
+    app.set_brightness(3, 55)
+    snap = app.snapshot()
+    assert len(snap.strip_states) == 4
+    assert snap.strip_states[2]["bright"] == 55
+    assert sender.commands[-1] == f"{app.target_prefix(3)}bri 55"

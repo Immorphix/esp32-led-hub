@@ -86,7 +86,7 @@ class LedHubApp:
         self.config = config or AppConfig()
         self.log = log or (lambda _message: None)
         self.strips: list[strips.StripState] = [
-            strips.StripState.from_dict(state) for state in self.config.strip_states[:2]
+            strips.StripState.from_dict(state) for state in self.config.strip_states
         ]
         self.online = OnlineState()
         self.last_command = ""
@@ -174,8 +174,8 @@ class LedHubApp:
     def _set_slots(self, slots: list[StripSlot]) -> list[StripSlot]:
         slots.sort(key=lambda slot: (slot.node, slot.strip))
         self.slots = slots
-        for index in range(min(2, len(slots))):
-            self.strips[index] = slots[index].state()
+        if slots:
+            self.strips = [slot.state() for slot in slots]
         self._restore_target()
         return slots
 
@@ -194,16 +194,17 @@ class LedHubApp:
         """Состояние выбранной ленты (для слайдеров) или первой по умолчанию."""
         if 0 < target <= len(self.slots):
             return self.slots[target - 1].state()
-        index = target if target in (1, 2) else 1
-        return self.strips[index - 1]
+        if 1 <= target <= len(self.strips):
+            return self.strips[target - 1]
+        return self.strips[0]
 
     def _store_state(self, target: int, state: strips.StripState) -> None:
         if 0 < target <= len(self.slots):
             self.slots[target - 1] = self.slots[target - 1].with_state(state)
-            if target <= 2:
+            if 1 <= target <= len(self.strips):
                 self.strips[target - 1] = state
             return
-        if target in (1, 2):
+        if 1 <= target <= len(self.strips):
             self.strips[target - 1] = state
 
     def target_prefix(self, target: int) -> str:
