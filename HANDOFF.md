@@ -64,6 +64,7 @@
   В boot-логе узла: `[BLE] strips=4, NimBLE max connections=4`.
 - ESP-NOW: кадры из callback складываются в очередь и разбираются в `loop()`;
   ACK + 3 ретрая по 80 мс; дедуп seq; `fw` санитизируется; JSON 6 КБ.
+- Шифрование ESP-NOW (PMK+LMK) — опционально: ключ 16 байт (32 hex) хранится в NVS `espnow_key`; на шлюзе `espnow key gen`, на узлах `espnow key <32hex>`, применяется после `reboot`; broadcast `HELLO` без шифрования, unicast (`Command`/`Status`/`Ack`/`HelloAck`) — `encrypt=true` с `lmk`; `espnow key clear` выключает.
 - Веб-мастер: `esp_http_server`, `/`, `/api/state`, `/api/cmd` с токеном,
   WebSocket `/ws` для статуса (fallback — polling `/api/state` раз в 2 с).
 - **Провижининг:** `python tools/provision.py --node COM(N)=1 --node COM(N)=2 --gateway COM(N)`.
@@ -93,7 +94,7 @@
   5. `set_wifi.py`: читать до `connected`/`ERR`, проверять `ssid saved`/`pass saved`.
 - **P3:** NVS-пароль plaintext; при дублях команды на узел без BLE
   меняют только его логическое состояние.
-- Не сделано: OTA, шифрование ESP-NOW, статический MAC fallback.
+- Не сделано: OTA, статический MAC fallback.
 
 ## Python и Qt
 
@@ -150,7 +151,7 @@
 
 ## Следующие шаги (порядок)
 
-1. P3: пробелы в SSID/пароле; OTA, шифрование, статический
+1. P3: пробелы в SSID/пароле; OTA, статический
    fallback.
 2. (Опционально) проверить смену канала роутера: 11 → 6 → узлы должны
    пересканировать и вернуться; вернуть Auto. Живой `wifi off` — только

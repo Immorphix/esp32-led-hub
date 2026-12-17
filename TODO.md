@@ -65,7 +65,7 @@
 - [x] HTTP-мастер, страница, `/api/state`, `/api/cmd`, токен
 - [x] WebSocket `/ws` (статус пушится; при обрыве — fallback на `/api/state` раз в 2 с)
 - [ ] OTA узлов через Wi-Fi шлюза
-- [ ] Шифрование ESP-NOW (PMK+LMK)
+- [x] Шифрование ESP-NOW (PMK+LMK) — ключ в NVS `espnow_key`, команды `espnow key ...`, broadcast HELLO без шифрования, unicast шифруется
 - [ ] Статический MAC fallback из NVS
 - [x] `mac clear N` и настройка MAC лент в UI
 - [x] Режим «один узел»/скрытие offline-карточек — фильтр в таблице «Устройства»

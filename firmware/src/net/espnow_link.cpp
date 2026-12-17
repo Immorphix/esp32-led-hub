@@ -14,6 +14,32 @@ namespace {
 
 const uint8_t BROADCAST_MAC[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
+int hexDigit(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+bool parseKey16(const char* hex, uint8_t out[16]) {
+    if (hex == nullptr) {
+        return false;
+    }
+    for (int i = 0; i < 16; ++i) {
+        const int hi = hexDigit(hex[i * 2]);
+        const int lo = hexDigit(hex[i * 2 + 1]);
+        if (hi < 0 || lo < 0) {
+            return false;
+        }
+        out[i] = static_cast<uint8_t>((hi << 4) | lo);
+    }
+    // Ровно 32 символа: следующий должен быть терминатором строки.
+    if (hex[32] != '\0') {
+        return false;
+    }
+    return true;
+}
+
 struct Pending {
     bool used = false;
     uint8_t mac[6] = {};
@@ -44,10 +70,20 @@ void onRecv(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
 
 }  // namespace
 
-bool EspNowLink::begin(uint8_t channel) {
+bool EspNowLink::begin(uint8_t channel, const char* keyHex) {
     g_link = this;
+    hasKey_ = false;
+    std::memset(key_, 0, sizeof(key_));
     if (esp_now_init() != ESP_OK) {
         return false;
+    }
+    if (keyHex != nullptr && parseKey16(keyHex, key_)) {
+        if (esp_now_set_pmk(key_) == ESP_OK) {
+            hasKey_ = true;
+        } else {
+            hasKey_ = false;
+            Serial.println("[ESPNOW] pmk set failed");
+        }
     }
     esp_now_register_send_cb(onSent);
     esp_now_register_recv_cb(onRecv);
@@ -81,7 +117,12 @@ bool EspNowLink::send(const uint8_t mac[6], const Frame& frame, bool wantAck) {
 #else
         peer.ifidx = WIFI_IF_STA;
 #endif
-        peer.encrypt = false;
+        const bool isBroadcast = (std::memcmp(mac, BROADCAST_MAC, 6) == 0);
+        const bool encrypt = hasKey_ && !isBroadcast;
+        peer.encrypt = encrypt;
+        if (encrypt) {
+            std::memcpy(peer.lmk, key_, 16);
+        }
         if (esp_now_add_peer(&peer) != ESP_OK) {
             return false;
         }

@@ -12,7 +12,7 @@ class EspNowLink {
 public:
     using FrameHandler = void (*)(const Frame& frame, const uint8_t mac[6], int8_t rssi);
 
-    bool begin(uint8_t channel);
+    bool begin(uint8_t channel, const char* keyHex = nullptr);
     void stop();
 
     // Отправка. wantAck = ждать прикладной Ack (для команд).
@@ -34,6 +34,8 @@ public:
 private:
     FrameHandler handler_ = nullptr;
     bool ready_ = false;
+    bool hasKey_ = false;
+    uint8_t key_[16] = {};
 };
 
 }  // namespace ledhub

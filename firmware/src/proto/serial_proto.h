@@ -39,6 +39,10 @@ enum class SerialKind {
     WebStatus,
     WebPass,
     WebToken,
+    EspNowStatus,
+    EspNowKeySet,
+    EspNowKeyGen,
+    EspNowKeyClear,
     Unknown,
 };
 
@@ -51,6 +55,7 @@ struct SerialCommand {
     char mac[18] = {};
     char ssid[33] = {};
     char pass[65] = {};
+    char key[33] = {};  // 32 hex ESP-NOW ключ
     const char* raw = nullptr;
 };
 

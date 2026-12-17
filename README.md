@@ -12,7 +12,7 @@
   `dist\LED_Hub\LED_Hub.exe`; работает по USB без сети.
 
 Последний релиз — **2.5.0** (PROTO 4, до 4 BLE-лент на узел).
-В `main` сейчас **2.5.6**.
+В `main` сейчас **2.5.7**.
 
 Что нового — в
 [GitHub Releases](https://github.com/Immorphix/esp32-led-hub/releases/tag/v2.5.0).
@@ -228,6 +228,9 @@ nodes                               таблица узлов (MAC, RSSI, fw, ON
 nodeid N                            записать id узла в NVS (1..8)
 wifi ssid <ssid> / wifi pass <pw>   настройки STA (только шлюз)
 wifi / wifi off                     статус / отключить и стереть сеть
+espnow / espnow key                 статус шифрования и ключ ESP-NOW
+espnow key gen / espnow key clear   сгенерировать / удалить ключ (NVS, reboot)
+espnow key <32 hex>                 задать ключ ESP-NOW (одинаковый на шлюзе и узлах)
 scan                                BLE-скан на узлах, результаты [FOUND]
 node 1 mac 2 aa:bb:cc:dd:ee:ff           привязать MAC ленты 2 узла 1
 node 1 mac clear 2                  забыть MAC ленты (узел отключит её)
@@ -238,6 +241,16 @@ ping / ver / reboot / help
 ```
 
 Ответы: `[STATUS]`, `[READY]`, `[NODES]`, `[WIFI]`, `[OK]`, `[ERR]`.
+
+## Шифрование ESP-NOW
+
+По умолчанию ESP-NOW работает без шифрования. Шифрование (PMK+LMK) включается общим ключом на всех платах:
+
+1. На шлюзе выполни `espnow key gen` — ключ (32 hex-символа) сгенерируется и сохранится в NVS (`espnow_key`).
+2. На каждом узле задай тот же ключ: `espnow key <32 hex>` (можно скопировать выведенный шлюзом ключ).
+3. Перезагрузи шлюз и все узлы командой `reboot` — после старта в serial будет `[ESPNOW] encrypt=on`.
+
+Broadcast `HELLO` остаётся без шифрования (по нему узлы находят шлюз), а unicast-кадры (`Command`, `Status`, `Ack`, `HelloAck`) шифруются. `espnow` или `espnow key` показывают `encrypt=on/off` и ключ; `espnow key clear` снимает ключ (после `reboot`). Если ключ не совпадает, узел не сможет обменяться с шлюзом. Изменения ключа применяются только после перезагрузки.
 
 ## Структура репозитория
 
@@ -271,7 +284,7 @@ LED_Hub.spec            onedir-сборка Qt + Vosk
 - Слоты 3/4 по умолчанию свободны (`00:00:…`); MAC назначается как обычно:
   `node N mac 3 <mac>` / `mac clear 3`.
 
-- ESP-NOW без шифрования; OTA и статический MAC fallback не реализованы.
+- ESP-NOW по умолчанию без шифрования; включается общим ключом `espnow key` (см. «Шифрование ESP-NOW»). OTA и статический MAC fallback не реализованы.
 - Пароль Wi-Fi хранится в NVS шлюза **открытым текстом**; NVS-шифрование
   не включено.
 - Для голоса нужна внешняя модель Vosk (~87 МБ); в exe она не входит.

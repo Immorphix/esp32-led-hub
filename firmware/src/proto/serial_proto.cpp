@@ -229,6 +229,52 @@ bool parse_serial_line(const char* line, SerialCommand& out) {
         return false;
     }
 
+    // ESP-NOW: статус и управление ключом (строка уже в нижнем регистре).
+    if (starts_with(p, "espnow") &&
+        (p[6] == ' ' || p[6] == '\t' || p[6] == '\0')) {
+        const char* arg = p + 6;
+        while (*arg == ' ' || *arg == '\t') ++arg;
+
+        if (*arg == '\0' || equals(arg, "status") || equals(arg, "key")) {
+            out.kind = SerialKind::EspNowStatus;
+            return true;
+        }
+        if (starts_with(arg, "key") &&
+            (arg[3] == ' ' || arg[3] == '\t' || arg[3] == '\0')) {
+            arg += 3;
+            while (*arg == ' ' || *arg == '\t') ++arg;
+            if (*arg == '\0') {
+                out.kind = SerialKind::EspNowStatus;
+                return true;
+            }
+            if (equals(arg, "gen")) {
+                out.kind = SerialKind::EspNowKeyGen;
+                return true;
+            }
+            if (equals(arg, "clear")) {
+                out.kind = SerialKind::EspNowKeyClear;
+                return true;
+            }
+            if (std::strlen(arg) == 32) {
+                bool hex = true;
+                for (int i = 0; i < 32; ++i) {
+                    const char c = arg[i];
+                    if ((c < '0' || c > '9') && (c < 'a' || c > 'f')) {
+                        hex = false;
+                        break;
+                    }
+                }
+                if (!hex) return false;
+                std::memcpy(out.key, arg, 32);
+                out.key[32] = '\0';
+                out.kind = SerialKind::EspNowKeySet;
+                return true;
+            }
+            return false;
+        }
+        return false;
+    }
+
     // Маршрутизация только явная: "node <id> " (1..8).
 
     take_node_prefix(&p, &out.node);

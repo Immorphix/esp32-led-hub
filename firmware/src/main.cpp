@@ -36,6 +36,27 @@ uint32_t g_baud = DEFAULT_BAUD;
 char g_line[160];
 size_t g_lineLen = 0;
 
+char g_espNowKey[33] = {};
+
+bool isValidEspNowKey(const char* key) {
+    if (key == nullptr || std::strlen(key) != 32) return false;
+    for (size_t i = 0; i < 32; ++i) {
+        const char c = key[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+    }
+    return true;
+}
+
+void generateEspNowKey() {
+    static const char hex[] = "0123456789abcdef";
+    for (int i = 0; i < 16; ++i) {
+        const uint8_t b = static_cast<uint8_t>(esp_random() & 0xFF);
+        g_espNowKey[i * 2] = hex[b >> 4];
+        g_espNowKey[i * 2 + 1] = hex[b & 0x0F];
+    }
+    g_espNowKey[32] = '\0';
+}
+
 // Кадры из ESP-NOW callback складываем в очередь: реестр и BLE трогаем
 // только из loop(), иначе гонка с Wi-Fi задачей.
 struct IncomingFrame {
@@ -321,7 +342,7 @@ void handleLocalSerial(const SerialCommand& cmd) {
             ESP.restart();
             break;
         case SerialKind::Help:
-            Serial.println("[HELP] on/off, rgb R G B, bri 0..100, status, ping, ver, mac, scan, baud, nodeid N, reboot");
+            Serial.println("[HELP] on/off, rgb R G B, bri 0..100, status, ping, ver, mac, scan, baud, nodeid N, reboot, espnow [key [gen|clear|32hex]]");
             break;
         case SerialKind::SetNodeId:
             if (cmd.value >= 1 && cmd.value <= ESPNOW_MAX_NODES) {
@@ -397,6 +418,29 @@ void handleLocalSerial(const SerialCommand& cmd) {
         case SerialKind::WebPass:
         case SerialKind::WebToken:
             Serial.println("[ERR] web: только на шлюзе");
+            break;
+        case SerialKind::EspNowStatus: {
+            const bool on = g_espNowKey[0] != '\0';
+            Serial.printf("[ESPNOW] encrypt=%s key=%s\n", on ? "on" : "off", on ? g_espNowKey : "-");
+            break;
+        }
+        case SerialKind::EspNowKeySet: {
+            std::strncpy(g_espNowKey, cmd.key, sizeof(g_espNowKey) - 1);
+            g_espNowKey[sizeof(g_espNowKey) - 1] = '\0';
+            g_prefs.putString("espnow_key", g_espNowKey);
+            Serial.printf("[ESPNOW] key saved: %s; reboot to apply\n", g_espNowKey);
+            break;
+        }
+        case SerialKind::EspNowKeyGen: {
+            generateEspNowKey();
+            g_prefs.putString("espnow_key", g_espNowKey);
+            Serial.printf("[ESPNOW] key generated: %s; reboot to apply\n", g_espNowKey);
+            break;
+        }
+        case SerialKind::EspNowKeyClear:
+            g_espNowKey[0] = '\0';
+            g_prefs.remove("espnow_key");
+            Serial.println("[ESPNOW] key cleared; reboot to apply");
             break;
         default:
             break;
@@ -686,7 +730,7 @@ void handleGatewaySerial(const SerialCommand& cmd) {
             ESP.restart();
             break;
         case SerialKind::Help:
-            Serial.println("[HELP] on/off, rgb R G B, bri 0..100, status [json], nodes, node <id> <cmd>, info, ping, ver, reboot, web [pass X|token [X]]");
+            Serial.println("[HELP] on/off, rgb R G B, bri 0..100, status [json], nodes, node <id> <cmd>, info, ping, ver, reboot, web [pass X|token [X]], espnow [key [gen|clear|32hex]]");
             break;
         case SerialKind::WebStatus:
             Serial.printf("[WEB] token=%s ap_pass=%s\n", g_webToken, g_apPass);
@@ -729,6 +773,29 @@ void handleGatewaySerial(const SerialCommand& cmd) {
             Serial.println("[WEB] token saved; reboot to apply");
             break;
         }
+        case SerialKind::EspNowStatus: {
+            const bool on = g_espNowKey[0] != '\0';
+            Serial.printf("[ESPNOW] encrypt=%s key=%s\n", on ? "on" : "off", on ? g_espNowKey : "-");
+            break;
+        }
+        case SerialKind::EspNowKeySet: {
+            std::strncpy(g_espNowKey, cmd.key, sizeof(g_espNowKey) - 1);
+            g_espNowKey[sizeof(g_espNowKey) - 1] = '\0';
+            g_prefs.putString("espnow_key", g_espNowKey);
+            Serial.printf("[ESPNOW] key saved: %s; reboot to apply\n", g_espNowKey);
+            break;
+        }
+        case SerialKind::EspNowKeyGen: {
+            generateEspNowKey();
+            g_prefs.putString("espnow_key", g_espNowKey);
+            Serial.printf("[ESPNOW] key generated: %s; reboot to apply\n", g_espNowKey);
+            break;
+        }
+        case SerialKind::EspNowKeyClear:
+            g_espNowKey[0] = '\0';
+            g_prefs.remove("espnow_key");
+            Serial.println("[ESPNOW] key cleared; reboot to apply");
+            break;
         default:
             break;
     }
@@ -962,6 +1029,11 @@ void setupRadio() {
 
 void setup() {
     g_prefs.begin("ledhub", false);
+    String savedEspNowKey = g_prefs.getString("espnow_key", "");
+    savedEspNowKey.toCharArray(g_espNowKey, sizeof(g_espNowKey));
+    if (!isValidEspNowKey(g_espNowKey)) {
+        g_espNowKey[0] = '\0';
+    }
 #ifdef ROLE_GATEWAY
     String savedSsid = g_prefs.getString("wifi_ssid", "");
     String savedPass = g_prefs.getString("wifi_pass", "");
@@ -981,9 +1053,10 @@ void setup() {
 #ifdef ROLE_GATEWAY
     loadWebSecrets();
 #endif
+    Serial.printf("[ESPNOW] encrypt=%s\n", g_espNowKey[0] != '\0' ? "on" : "off");
 
     setupRadio();
-    if (!g_link.begin(ESPNOW_CHANNEL)) {
+    if (!g_link.begin(ESPNOW_CHANNEL, g_espNowKey[0] != '\0' ? g_espNowKey : nullptr)) {
         Serial.println("[ERR] esp_now_init failed");
     }
     g_inbox = xQueueCreate(8, sizeof(IncomingFrame));
