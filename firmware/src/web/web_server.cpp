@@ -71,13 +71,16 @@ esp_err_t stateGet(httpd_req_t* req) {
         }
         std::memcpy(g_readBuf, g_statusJson, len);
         g_readBuf[len] = '\0';
-        xSemaphoreGive(g_mux);
     } else {
         std::memcpy(g_readBuf, "{}", 3);
         len = 2;
     }
     httpd_resp_set_type(req, "application/json");
-    return httpd_resp_send(req, g_readBuf, len);
+    const esp_err_t err = httpd_resp_send(req, g_readBuf, len);
+    if (g_mux != nullptr) {
+        xSemaphoreGive(g_mux);
+    }
+    return err;
 }
 
 esp_err_t cmdGet(httpd_req_t* req) {
