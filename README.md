@@ -11,7 +11,7 @@
 - **Приложение** — `python -m ledhub` (PySide6) или готовый
   `dist\LED_Hub\LED_Hub.exe`; работает по USB без сети.
 
-Последний релиз — **2.2.0** (PROTO 3, две ленты). В `main` сейчас **2.4.9**:
+Последний релиз — **2.2.0** (PROTO 3, две ленты). В `main` сейчас **2.4.10**:
 до 4 BLE-лент на узел и `PROTO_VERSION 4`; релиз ещё не выпущен.
 
 Что нового в 2.2.0 — в
@@ -59,7 +59,7 @@
 2. Подключить шлюз по USB (COM(N), CH343) и запустить (пример, у вас может быть другой порт):
 
    ```powershell
-   cd C:\esp32-led-hub
+   cd <путь-к-репозиторию>
    python -m ledhub
    ```
 
@@ -160,7 +160,7 @@ python tools\set_wifi.py --port COM(N) --ssid <SSID>
 Скрипт попросит пароль, отправит его в шлюз и покажет строку:
 
 ```text
-[WIFI] connected ssid=<SSID> ip=192.168.1.50 ch=11
+[WIFI] connected ssid=<SSID> ip=<IP> ch=11
 ```
 
 Отключить Wi-Fi: `python tools\set_wifi.py --port COM(N) --off` — шлюз
