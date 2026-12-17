@@ -276,3 +276,41 @@ def test_snapshot_keeps_all_four_strip_states():
     assert len(snap.strip_states) == 4
     assert snap.strip_states[2]["bright"] == 55
     assert sender.commands[-1] == f"{app.target_prefix(3)}bri 55"
+
+
+def test_fade_and_cycle_fallbacks_use_target_strip_color():
+    app, sender = make_app()
+    app.update_nodes(
+        [
+            {
+                "id": 1,
+                "online": True,
+                "strips": [
+                    {"id": 1, "ble": False, "bleMac": "00:00:00:00:00:00"},
+                    {"id": 2, "ble": False, "bleMac": "00:00:00:00:00:00"},
+                    {
+                        "id": 3,
+                        "ble": False,
+                        "bleMac": "00:00:00:00:00:00",
+                        "r": 10,
+                        "g": 20,
+                        "b": 30,
+                    },
+                    {"id": 4, "ble": False, "bleMac": "00:00:00:00:00:00"},
+                ],
+            }
+        ]
+    )
+    app.apply_voice(
+        nlu.VoiceCommand(
+            "затухни", "затухни", 3, (), (nlu.Action("fade", {"duration": 5}),)
+        )
+    )
+    assert sender.commands == ["node 1 3 on", "node 1 3 rgb 10 20 30"]
+    sender.commands.clear()
+    app.apply_voice(
+        nlu.VoiceCommand(
+            "перелив", "перелив", 3, (), (nlu.Action("cycle", {"duration": 5}),)
+        )
+    )
+    assert sender.commands == ["node 1 3 on", "node 1 3 rgb 10 20 30"]

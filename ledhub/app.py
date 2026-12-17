@@ -232,12 +232,12 @@ class LedHubApp:
             return self.set_color(target, action.params["rgb"])
         # fade/cycle требуют таймера — их исполняет UI, здесь только фиксируем намерение.
         if action.kind == "fade":
-            rgb = action.params.get("rgb") or self.strips[0].rgb
+            rgb = action.params.get("rgb") or self.slot_state(target or 1).rgb
             self.set_power(target, True)
             return self.set_color(target, rgb)
         if action.kind == "cycle":
             self.set_power(target, True)
-            return self.set_color(target, action.params.get("c1", (255, 190, 110)))
+            return self.set_color(target, action.params.get("c1") or self.slot_state(target or 1).rgb)
         return True
 
     # ---------- сценарии ----------
