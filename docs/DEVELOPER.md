@@ -15,11 +15,11 @@
 - **Приложение** — `python -m ledhub` (PySide6) или готовый
   `dist\LED_Hub\LED_Hub.exe`; работает по USB без сети.
 
-Последний релиз — **2.7.0** (PROTO 4, до 4 BLE-лент на узел, WebSocket, OTA узлов, шифрование ESP-NOW, автоскачивание Vosk-модели и упаковка релизов).
+Последний релиз — **2.7.1** (PROTO 4, до 4 BLE-лент на узел, WebSocket, OTA узлов, шифрование ESP-NOW, выбор реальных лент для встроенных Night/PIR).
 В `main` сейчас **2.7.1**.
 
 Что нового — в
-[GitHub Releases](https://github.com/Immorphix/esp32-led-hub/releases/tag/v2.7.0).
+[GitHub Releases](https://github.com/Immorphix/esp32-led-hub/releases/tag/v2.7.1).
 
 ## Что умеет
 

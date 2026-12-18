@@ -24,6 +24,7 @@
 - [x] README переписан под 2.0 (прошивка, provision, set_wifi, поиск IP, веб)
 - [x] Релиз v2.6.0: тег, GitHub Release, zip gateway/node, SHA-256 в релиз-нотах
 - [x] Релиз v2.7.0: автоскачивание Vosk-модели, portable config, приоритет gateway, упаковка релизов, пользовательские docs
+- [x] Релиз v2.7.1: выбор реальных лент для встроенных Night/PIR (TargetPicker, targets, общий профиль PIR, легаси-совместимость)
 
 ## Ближайшее (P2 + протокол)
 

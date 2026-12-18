@@ -137,6 +137,7 @@
   OTA узлов через Wi-Fi шлюза, вкладка «Сценарии» с кастомными сценариями и
   выбор реальных лент для встроенных Night/PIR; старые конфиги Night/PIR
   работают по прежнему `target`. Платы на стенде прошиты 2.5.10.
+- **v2.7.1** — текущий релиз (тег `v2.7.1`), GitHub Release с ассетами `ledhub-2.7.1-windows-x64.zip`, `ledhub-2.7.1-gateway.zip`, `ledhub-2.7.1-node.zip` и `vosk-model-small-ru-0.22.zip`; главное — выбор реальных лент для встроенных Night/PIR и совместимость со старыми конфигами.
 - **v2.7.0** — предыдущий релиз (коммит `8a9ae0b`), GitHub Release с ассетами
   `ledhub-2.7.0-windows-x64.zip`, `ledhub-2.7.0-gateway.zip`,
   `ledhub-2.7.0-node.zip` и `vosk-model-small-ru-0.22.zip`.
