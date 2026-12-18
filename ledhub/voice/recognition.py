@@ -14,6 +14,8 @@ import time
 from pathlib import Path
 from typing import Callable, Protocol, TypeAlias
 
+from .model_manager import is_model_installed, models_root
+
 SAMPLE_RATE = 16000
 CHANNELS = 1
 BUFFER_FRAMES = 8000
@@ -42,7 +44,7 @@ BackendFactory: TypeAlias = Callable[[Path], tuple[Recognizer, AudioStream, Clea
 
 
 def model_candidates(explicit: str | Path | None = None) -> list[Path]:
-    """Где искать модель: явный путь, env, exe/_MEIPASS, репозиторий, cwd."""
+    """Где искать модель: явный путь, env, кэш пользователя, exe/_MEIPASS, репозиторий, cwd."""
     candidates: list[Path] = []
     if explicit:
         candidates.append(Path(explicit).expanduser())
@@ -53,6 +55,18 @@ def model_candidates(explicit: str | Path | None = None) -> list[Path]:
     if getattr(sys, "frozen", False):
         exe_dir = Path(sys.executable).resolve().parent
         candidates.append(exe_dir / DEFAULT_MODEL_NAME)
+    root = models_root()
+    candidates.append(root / DEFAULT_MODEL_NAME)
+    try:
+        extra_models = sorted(
+            path
+            for path in root.iterdir()
+            if path.is_dir() and path.name != DEFAULT_MODEL_NAME and is_model_installed(path)
+        )
+    except OSError:
+        extra_models = []
+    candidates.extend(extra_models)
+    if getattr(sys, "frozen", False):
         bundled = getattr(sys, "_MEIPASS", None)
         if bundled:
             candidates.append(Path(bundled) / DEFAULT_MODEL_NAME)

@@ -48,13 +48,12 @@ class DevicesTab(QWidget):
         layout.addWidget(self._build_port())
         layout.addWidget(self._build_devices())
         layout.addWidget(self._build_scan())
-        layout.addWidget(self._build_names())
         layout.addWidget(self._build_service())
 
         hint = QLabel(
-            "MAC ленты: node <id> mac <1|2> <mac>; очистка — "
-            "node <id> mac clear <1|2>. «scan» запускает BLE-поиск на узлах; "
-            "уже подключённые ленты не рекламируются и могут не находиться."
+            "MAC ленты: выберите строку в таблице и привяжите найденный MAC; вручную — "
+            "node <id> mac <1..4> <mac>, очистка — node <id> mac clear <1..4>. "
+            "«Сканировать BLE» ищет свободные ленты; уже подключённые могут не находиться."
         )
         hint.setObjectName("muted")
         hint.setWordWrap(True)
@@ -66,6 +65,7 @@ class DevicesTab(QWidget):
         grid = QHBoxLayout(box)
         self.port_combo = QComboBox()
         self.port_combo.setMinimumWidth(240)
+        self.port_combo.setToolTip("Обычно порт и скорость находятся автоматически. Конкретный COM-порт выбирайте только при нескольких платах или для ручного подключения.")
         grid.addWidget(self.port_combo, 1)
 
         self.refresh_button = QPushButton("Обновить")
@@ -75,6 +75,7 @@ class DevicesTab(QWidget):
         self.baud_combo = QComboBox()
         for baud in BAUDS:
             self.baud_combo.addItem(str(baud), baud)
+        self.baud_combo.setVisible(False)
         grid.addWidget(self.baud_combo)
 
         self.connect_button = QPushButton("Подключиться")
@@ -197,39 +198,43 @@ class DevicesTab(QWidget):
     # ---------- порт ----------
 
     def refresh_ports(self) -> None:
-        current = (
-            self.port_combo.currentData()
-            or self.link.forced_port
-            or self.link.last_port
-            or self.app.config.port
-        )
+        current = self.port_combo.currentData()
+        if current == "":
+            selected = ""
+        elif current:
+            selected = current
+        else:
+            selected = self.link.forced_port or ""
         self.port_combo.clear()
+        self.port_combo.addItem("Авто (рекомендуется)", "")
         for info in list_ports():
             label = info.device
             if info.description:
                 label += f" — {info.description}"
             self.port_combo.addItem(label, info.device)
-        index = self.port_combo.findData(current) if current else -1
-        if index >= 0:
-            self.port_combo.setCurrentIndex(index)
-
+        if selected:
+            index = self.port_combo.findData(selected)
+            self.port_combo.setCurrentIndex(index if index >= 0 else 0)
+        else:
+            self.port_combo.setCurrentIndex(0)
         baud = self.app.config.baud or 921600
         index = self.baud_combo.findData(baud)
         if index >= 0:
             self.baud_combo.setCurrentIndex(index)
 
     def _connect(self) -> None:
-        port = self.port_combo.currentData()
-        baud = self.baud_combo.currentData()
-        if not port:
-            self.log("Порт не выбран")
-            return
-        self.link.forced_port = port
-        self.link.last_port = port
-        self.link.last_baud = baud
-        self.app.config = replace(self.app.config, port=port, baud=baud)
+        port = self.port_combo.currentData() or None
+        if port:
+            self.link.forced_port = port
+            self.link.last_port = port
+            self.log(f"Подключение: {port} (скорость подберётся автоматически)")
+        else:
+            self.link.forced_port = None
+            self.link.last_port = None
+            self.log("Подключение: автоопределение порта и скорости")
+        self.link.last_baud = None
+        self.app.config = replace(self.app.config, port=port, baud=None)
         self.on_change()
-        self.log(f"Подключение: {port} @ {baud}")
         self.link.reconnect()
 
     # ---------- устройства и BLE ----------

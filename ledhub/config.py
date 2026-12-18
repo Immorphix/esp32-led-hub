@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -464,3 +466,26 @@ def save(cfg: AppConfig, path: str | Path = CONFIG_FILE) -> None:
             json.dump(cfg.to_mapping(), file, indent=2, ensure_ascii=False)
     except (OSError, TypeError, ValueError):
         pass
+
+
+def default_config_path() -> Path:
+    """Путь led_hub_config.json: для frozen-exe рядом с exe или в LocalAppData, для исходников — CWD."""
+    if not getattr(sys, "frozen", False):
+        return Path(CONFIG_FILE)
+    exe_dir = Path(sys.executable).resolve().parent
+    candidate = exe_dir / CONFIG_FILE
+    if candidate.exists():
+        return candidate
+    probe = exe_dir / f".ledhub_write_test_{os.getpid()}"
+    try:
+        probe.write_text("", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+    except OSError:
+        local_appdata = os.environ.get("LOCALAPPDATA")
+        base = Path(local_appdata) / "LEDHub" if local_appdata else Path.home() / ".ledhub"
+        try:
+            base.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
+        return base / CONFIG_FILE
+    return candidate

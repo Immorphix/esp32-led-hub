@@ -1,0 +1,30 @@
+LED Hub — уведомления третьих сторон
+====================================
+
+Краткий перечень компонентов и их лицензий. Это не юридическая консультация;
+полные тексты лицензий приведены в соответствующих пакетах или по ссылкам.
+
+PySide6 / Qt 6 — LGPLv3
+    Динамическая линковка (каталог _internal в сборке приложения).
+    https://doc.qt.io/qt-6/lgpl.html
+    https://www.qt.io/licensing/open-source-lgpl-obligations
+
+Vosk / vosk-api — Apache-2.0
+    https://github.com/alphacep/vosk-api
+
+Модель Vosk vosk-model-small-ru-0.22 — Apache-2.0
+    https://alphacephei.com/vosk/models
+
+pyserial — BSD-3-Clause
+    https://github.com/pyserial/pyserial
+
+PyAudio — MIT; PortAudio — MIT
+    https://people.csail.mit.edu/hubert/pyaudio/
+    https://www.portaudio.com/license.html
+
+Python — PSF License
+    https://docs.python.org/3/license.html
+
+Модель Vosk и её зеркало на GitHub Releases распространяются по Apache-2.0.
+При использовании альтернативных движков (GigaAM, Whisper и др.) действуют их
+лицензии — см. docs/SPEECH_MODELS.md в репозитории проекта.

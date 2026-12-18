@@ -57,6 +57,7 @@ class ControlTab(QWidget):
         top = QHBoxLayout()
         self.port_label = QLabel("Порт: поиск…")
         self.port_label.setObjectName("muted")
+        self.port_label.setWordWrap(True)
         top.addWidget(self.port_label, 1)
         self.reconnect_button = QPushButton("Переподключить")
         self.reconnect_button.clicked.connect(self._reconnect)
@@ -328,7 +329,7 @@ class ControlTab(QWidget):
 
     def set_link_state(self, state: LinkState) -> None:
         if state.connected:
-            text = f"{state.port} @ {state.baud} бод"
+            text = f"{state.port} — подключено (скорость {state.baud})"
             self.port_label.setStyleSheet(f"color: {theme.OK};")
         else:
             text = state.message or "нет связи"

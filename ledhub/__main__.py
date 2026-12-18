@@ -8,6 +8,7 @@ import sys
 from PySide6.QtCore import QLockFile, QStandardPaths
 from PySide6.QtWidgets import QApplication, QMessageBox
 
+from . import config
 from .ui.qt import MainWindow
 from .ui.qt.style import build_qss
 
@@ -44,13 +45,13 @@ def main(argv: list[str] | None = None) -> int:
             QMessageBox.information(
                 None,
                 "LED Hub",
-                "LED Hub уже запущен.\n"
-                "Закройте другое окно приложения: два экземпляра "
-                "мешают друг другу работать с COM-портом.",
+                "LED Hub уже открыт.\n"
+                "Переключитесь на уже запущенное окно "
+                "(возможно, оно свёрнуто в системный трей).",
             )
             return 0
 
-    window = MainWindow(start_link=not smoke)
+    window = MainWindow(config_path=config.default_config_path(), start_link=not smoke)
     window.show()
     if smoke:
         from PySide6.QtCore import QTimer

@@ -97,6 +97,41 @@ def probe_board(ser, timeout: float = PROBE_TIMEOUT, ping_interval: float = PROB
     return False
 
 
+GATEWAY_NODES_MARKER = b"[NODES]"
+GATEWAY_PROBE_TIMEOUT = 0.9
+GATEWAY_PROBE_INTERVAL = 0.2
+
+
+def detect_gateway(ser, timeout: float = GATEWAY_PROBE_TIMEOUT, interval: float = GATEWAY_PROBE_INTERVAL) -> bool:
+    """True, если плата ответила на команду `nodes` (это шлюз, а не узел)."""
+    try:
+        ser.reset_input_buffer()
+    except Exception:  # noqa: BLE001
+        return False
+
+    deadline = time.monotonic() + timeout
+    next_ping = 0.0
+    buf = b""
+    while time.monotonic() < deadline:
+        now = time.monotonic()
+        if now >= next_ping:
+            try:
+                ser.write(b"nodes\n")
+                ser.flush()
+            except Exception:  # noqa: BLE001
+                return False
+            next_ping = now + interval
+        try:
+            chunk = ser.read(ser.in_waiting or 1)
+        except Exception:  # noqa: BLE001
+            return False
+        if chunk:
+            buf += chunk
+            if GATEWAY_NODES_MARKER in buf:
+                return True
+    return False
+
+
 def looks_busy(exc: Exception) -> bool:
     """Порт занят другим приложением (Windows отдаёт PermissionError)."""
     chain: list[BaseException] = [exc]
@@ -240,15 +275,38 @@ class SerialLink:
             except Exception:  # noqa: BLE001
                 pass
 
+    def _connect_serial(self, ser, device: str, baud: int) -> None:
+        with self._lock:
+            self._serial = ser
+            self._connected = True
+        self.last_port = device
+        self.last_baud = baud
+        self._baud_raise_failed = False
+        self._emit_state(LinkState(True, device, baud, f"Порт: {device} @ {baud} бод"))
+        self.send("status")
+        self._maybe_raise_baudrate()
+
     def _detect(self) -> bool:
         order = portlib.candidate_order(list_ports(), self.forced_port, self.last_port)
+        fallback: tuple[str, int, object] | None = None
         for device in order:
             if not self._running.is_set():
+                if fallback is not None:
+                    try:
+                        fallback[2].close()
+                    except Exception:  # noqa: BLE001
+                        pass
                 return False
             opened = False
             busy = False
+            responded = False
             for baud in baud_order(self.last_baud):
                 if not self._running.is_set():
+                    if fallback is not None:
+                        try:
+                            fallback[2].close()
+                        except Exception:  # noqa: BLE001
+                            pass
                     return False
                 try:
                     ser = serial.Serial(device, baud, timeout=READ_TIMEOUT, write_timeout=0.5)
@@ -259,16 +317,24 @@ class SerialLink:
                 prepare_port(ser)
                 time.sleep(0.6)
                 if probe_board(ser):
-                    with self._lock:
-                        self._serial = ser
-                        self._connected = True
-                    self.last_port = device
-                    self.last_baud = baud
-                    self._baud_raise_failed = False
-                    self._emit_state(LinkState(True, device, baud, f"Порт: {device} @ {baud} бод"))
-                    self.send("status")
-                    self._maybe_raise_baudrate()
-                    return True
+                    responded = True
+                    if detect_gateway(ser):
+                        if fallback is not None:
+                            try:
+                                fallback[2].close()
+                            except Exception:  # noqa: BLE001
+                                pass
+                            fallback = None
+                        self._connect_serial(ser, device, baud)
+                        return True
+                    if fallback is None:
+                        fallback = (device, baud, ser)
+                    else:
+                        try:
+                            ser.close()
+                        except Exception:  # noqa: BLE001
+                            pass
+                    break
                 try:
                     ser.close()
                 except Exception:  # noqa: BLE001
@@ -276,9 +342,20 @@ class SerialLink:
             if not opened:
                 reason = "занят другим приложением" if busy else "недоступен"
                 self._emit_state(LinkState(False, message=f"{device}: {reason}"))
-            else:
+            elif not responded:
                 self._emit_state(LinkState(False, message=f"{device}: плата не ответила"))
-        self._emit_state(LinkState(False, message="Плата ESP32 не найдена"))
+        if fallback is not None:
+            self._connect_serial(fallback[2], fallback[0], fallback[1])
+            return True
+        self._emit_state(
+            LinkState(
+                False,
+                message=(
+                    "Плата ESP32 не найдена. Проверьте USB-кабель (нужен с передачей данных), "
+                    "установите драйвер CH343 и закройте программы, использующие COM-порт."
+                ),
+            )
+        )
         return False
 
     def _maybe_raise_baudrate(self) -> None:

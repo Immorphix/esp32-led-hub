@@ -7,7 +7,7 @@ from typing import Callable
 
 from PySide6.QtCore import QObject, Signal
 
-from ...voice import recognition
+from ...voice import model_manager, recognition
 
 
 class VoiceService(QObject):
@@ -39,8 +39,10 @@ class VoiceService(QObject):
         path = recognition.find_model_path(self._model_path)
         if path is None:
             self.error.emit(
-                "Модель Vosk не найдена: положите "
-                f"{recognition.DEFAULT_MODEL_NAME} рядом с приложением "
+                "Модель Vosk не найдена. Нажмите микрофон ещё раз, чтобы "
+                "скачать её, или скачайте вручную: "
+                f"{model_manager.OFFICIAL_MODELS_PAGE} "
+                f"(распакуйте в {model_manager.model_dir()}) "
                 "или задайте LEDHUB_VOSK_MODEL."
             )
             return False

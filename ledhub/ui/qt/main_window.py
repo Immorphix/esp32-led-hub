@@ -7,8 +7,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QMainWindow,
@@ -22,11 +22,12 @@ from ... import config
 from ...app import LedHubApp
 from ...hardware.link import LinkState, SerialLink
 from ...hardware.protocol import BoardEvent
-from ...voice import nlu
+from ...voice import model_manager, nlu, recognition
 from .animation_controller import AnimationController
 from .bridge import LinkBridge
 from .control_tab import ControlTab
 from .devices_tab import DevicesTab
+from .model_download_dialog import ask_model_action, download_model_interactive
 from .scenarios_tab import ScenariosTab
 from .voice_service import VoiceService
 
@@ -151,6 +152,20 @@ class MainWindow(QMainWindow):
             self.control.set_voice_running(False)
             self.control.set_voice_status("Микрофон выключен")
             return
+        if recognition.find_model_path() is None:
+            action = ask_model_action(self)
+            if action == "page":
+                QDesktopServices.openUrl(QUrl(model_manager.OFFICIAL_MODELS_PAGE))
+                return
+            if action != "download":
+                return
+            self.control.set_voice_status("Скачивание модели Vosk…")
+            path = download_model_interactive(self)
+            if path is None:
+                self.control.set_voice_status("Модель Vosk не скачана", error=True)
+                self._append_log("🎤 Модель Vosk не скачана; голос недоступен")
+                return
+            self._append_log(f"🎤 Модель Vosk готова: {path}")
         self.control.set_voice_status("Загрузка модели…")
         started = self.voice.start()
         self.control.set_voice_running(started)

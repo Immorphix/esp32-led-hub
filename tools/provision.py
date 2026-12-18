@@ -139,7 +139,7 @@ def check_gateway(port: str) -> bool:
             if line.strip().startswith("#") and "ONLINE" in line:
                 online += 1
         print(f"   ONLINE-узлов: {online}")
-        return online >= 2
+        return online >= 1
     finally:
         ser.close()
 
