@@ -45,6 +45,7 @@
   `partitions_16mb.csv`; env `gateway` (USB+SoftAP+ESP-NOW+HTTP, без BLE) и
   `node` (BLE-ленты+ESP-NOW, без web).
 - Сборка 2.7.1: gateway и node собираются PlatformIO (pioarduino 61.04.00); на железе (2.5.10) проверены OTA узла и возврат ONLINE после перезагрузки. 2026-12-19 платы прошиты по USB на 2.7.1: COM5 — gateway (MAC `3C:0F:02:D6:6E:24`), COM7 — node 1 (MAC `1C:DB:D4:78:F3:64`); NVS, Wi-Fi и node id=1 сохранены.
+- AP шлюза: `ensureAp()` сверяет фактический `WiFi.softAPSSID()` с `WEB_AP_SSID`; исправлено, что после `WiFi.mode(WIFI_AP_STA)` мог остаться стандартный `ESP_XXXXXX` вместо `LED-Hub`.
 - STA: `WiFi.mode(WIFI_AP_STA)`, `WiFi.begin` из NVS; узлы при потере мастера
   >6 с сканируют каналы 1..11 по 500 мс (world-safe country `"01"`) и находят
   шлюз.

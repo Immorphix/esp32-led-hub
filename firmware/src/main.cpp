@@ -627,7 +627,8 @@ bool routeByStrip(int strip, CommandPayload cmd) {
 // AP уже поднят — не трогаем его канал: при AP_STA канал AP следует за STA,
 // и повторный softAP(ch=11) может рассинхронизировать каналы.
 void ensureAp() {
-    if (WiFi.softAPIP() != IPAddress(0, 0, 0, 0)) {
+    if (WiFi.softAPIP() != IPAddress(0, 0, 0, 0) &&
+        WiFi.softAPSSID() == WEB_AP_SSID) {
         return;
     }
     if (!WiFi.softAP(WEB_AP_SSID, g_apPass, ESPNOW_CHANNEL)) {
@@ -985,7 +986,7 @@ void handleGatewaySerial(const SerialCommand& cmd) {
         case SerialKind::Info:
             Serial.printf("[INFO] FW=%s Chip=%s Mode=ALT Uptime=%lu Heap=%u AP=%s IP=%s stations=%u http=%s sta=%d sta_ip=%s ch=%u rssi=%d\n",
                           FW_VERSION, ESP.getChipModel(), millis(), ESP.getFreeHeap(),
-                          WEB_AP_SSID, WiFi.softAPIP().toString().c_str(),
+                          WiFi.softAPSSID().c_str(), WiFi.softAPIP().toString().c_str(),
                           static_cast<unsigned>(WiFi.softAPgetStationNum()),
                           webReady() ? "up" : "down",
                           static_cast<int>(WiFi.status()),
@@ -1321,7 +1322,7 @@ void setupRadio() {
 #ifdef ROLE_GATEWAY
     WiFi.mode(WIFI_AP_STA);
     ensureAp();
-    Serial.printf("[AP] %s ip=%s ch=%u\n", WEB_AP_SSID,
+    Serial.printf("[AP] %s ip=%s ch=%u\n", WiFi.softAPSSID().c_str(),
                   WiFi.softAPIP().toString().c_str(), ESPNOW_CHANNEL);
     startSta();
 #else
