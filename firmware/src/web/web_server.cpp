@@ -232,6 +232,12 @@ esp_err_t otaUploadPost(httpd_req_t* req) {
     if (SPIFFS.exists("/node.ota")) {
         SPIFFS.remove("/node.ota");
     }
+    const size_t totalBytes = SPIFFS.totalBytes();
+    const size_t usedBytes = SPIFFS.usedBytes();
+    const size_t freeBytes = totalBytes > usedBytes ? totalBytes - usedBytes : 0;
+    if (static_cast<size_t>(req->content_len) > freeBytes) {
+        return sendJsonError(req, "507 Insufficient Storage", "not enough spiffs space");
+    }
     File file = SPIFFS.open("/node.ota", "w");
     if (!file) {
         return sendJsonError(req, "500 Internal Server Error", "spiffs open");
@@ -408,6 +414,7 @@ void webSetStatusJson(const char* json) {
     xSemaphoreTake(g_mux, portMAX_DELAY);
     std::strncpy(g_statusJson, json, sizeof(g_statusJson) - 1);
     g_statusJson[sizeof(g_statusJson) - 1] = '\0';
+    const size_t len = std::strlen(g_statusJson);
     xSemaphoreGive(g_mux);
 
     if (g_server == nullptr) {
@@ -415,8 +422,8 @@ void webSetStatusJson(const char* json) {
     }
     httpd_ws_frame_t frame = {};
     frame.type = HTTPD_WS_TYPE_TEXT;
-    frame.payload = reinterpret_cast<uint8_t*>(const_cast<char*>(json));
-    frame.len = std::strlen(json);
+    frame.payload = reinterpret_cast<uint8_t*>(g_statusJson);
+    frame.len = len;
     frame.final = true;
     for (int fd = 0; fd < WEB_WS_MAX_FD; ++fd) {
         if (httpd_ws_get_fd_info(g_server, fd) == HTTPD_WS_CLIENT_WEBSOCKET) {

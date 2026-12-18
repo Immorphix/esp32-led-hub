@@ -530,3 +530,48 @@ def test_voice_service_start_without_model_emits_error(qapp, monkeypatch, tmp_pa
     assert statuses == []
     assert service._worker is None
     assert service.running is False
+
+
+def test_voice_service_stop_keeps_alive_worker_and_blocks_duplicate_start(qapp, monkeypatch, tmp_path):
+    started = []
+    created = []
+
+    class FakeWorker:
+        def __init__(self, *args, **kwargs):
+            self.alive = True
+            self.started = False
+            self.stopped = False
+            created.append(self)
+
+        def start(self):
+            self.started = True
+            started.append(self)
+
+        def stop(self):
+            self.stopped = True
+
+        def join(self, timeout=None):
+            pass
+
+        def is_alive(self):
+            return self.alive
+
+    monkeypatch.setattr(voice_service_module.recognition, "find_model_path", lambda *_args: tmp_path)
+    monkeypatch.setattr(voice_service_module.recognition, "VoiceWorker", FakeWorker)
+    service = VoiceService(gate=lambda _text, _final: False)
+
+    assert service.start() is True
+    first = created[0]
+    assert first.started
+
+    service.stop(wait_sec=0.01)
+
+    assert first.stopped is True
+    assert service._worker is first
+    assert service.running is True
+    assert service.start() is True
+    assert created == [first]
+    assert started == [first]
+
+    first.alive = False
+    assert service.running is False

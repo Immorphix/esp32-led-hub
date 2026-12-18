@@ -165,3 +165,23 @@ def test_list_ports_maps_pyserial(monkeypatch):
     assert result[0].device == "COM3"
     assert result[0].vid == 0x1A86
     assert result[0].manufacturer == "wch.cn"
+
+
+def test_worker_sleeps_when_serial_buffer_empty(monkeypatch):
+    sleeps: list[float] = []
+    serial_link = link.SerialLink(lambda _event: None, lambda _state: None, forced_port="COM3")
+    serial_link._connected = True
+    serial_link._serial = SimpleNamespace(in_waiting=0)
+    serial_link._running.set()
+    serial_link._last_status_sent = 0.0
+
+    def fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        serial_link._running.clear()
+
+    monkeypatch.setattr(link.time, "sleep", fake_sleep)
+    monkeypatch.setattr(link.time, "monotonic", lambda: 0.0)
+
+    serial_link._worker()
+
+    assert sleeps == [0.005]

@@ -439,6 +439,8 @@ class SerialLink:
                     line = raw.decode("utf-8", "replace").strip("\r\n")
                     for event in parse_line(line):
                         self._on_event(event)
+                else:
+                    time.sleep(0.005)
                 if time.monotonic() - self._last_status_sent > STATUS_INTERVAL:
                     self.send("status")
                     self._last_status_sent = time.monotonic()

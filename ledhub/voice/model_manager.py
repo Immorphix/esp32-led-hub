@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
 import urllib.error
@@ -97,13 +98,30 @@ def _check_zip_names(names: Sequence[str]) -> None:
         raise ValueError("Архив не содержит единого корневого каталога модели")
 
 
+def _is_zip_symlink(info: zipfile.ZipInfo) -> bool:
+    """True, если запись zip помечена как символическая ссылка (Unix mode)."""
+    mode = (info.external_attr >> 16) & 0xFFFF
+    return stat.S_ISLNK(mode)
+
+
 def _extract_model(archive_path: Path, extract_dir: Path, name: str) -> Path:
     """Распаковывает архив и возвращает каталог с моделью Vosk."""
     with zipfile.ZipFile(archive_path) as archive:
-        names = archive.namelist()
-        _check_zip_names(names)
+        infos = archive.infolist()
+        _check_zip_names([info.filename for info in infos])
+        for info in infos:
+            if _is_zip_symlink(info):
+                raise ValueError(f"Символическая ссылка в архиве: {info.filename!r}")
         extract_dir.mkdir(parents=True, exist_ok=True)
-        archive.extractall(extract_dir)
+        root = extract_dir.resolve()
+        for info in infos:
+            target = (extract_dir / info.filename).resolve()
+            if not target.is_relative_to(root):
+                raise ValueError(f"Небезопасный путь в архиве: {info.filename!r}")
+            archive.extract(info, extract_dir)
+        for path in extract_dir.rglob("*"):
+            if path.is_symlink() or not path.resolve().is_relative_to(root):
+                raise ValueError(f"Небезопасный путь в архиве: {path.name!r}")
 
     entries = [entry for entry in extract_dir.iterdir()]
     nested = extract_dir / name

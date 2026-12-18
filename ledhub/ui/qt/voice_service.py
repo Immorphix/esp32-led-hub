@@ -61,11 +61,14 @@ class VoiceService(QObject):
     def stop(self, wait_sec: float = 0.5) -> None:
         self._active = False
         worker = self._worker
-        self._worker = None
         if worker is None:
             return
         worker.stop()
         worker.join(timeout=wait_sec)
+        if worker.is_alive():
+            self._worker = worker
+        elif self._worker is worker:
+            self._worker = None
 
     def _on_text(self, text: str, is_final: bool) -> None:
         if self._active:

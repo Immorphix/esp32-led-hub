@@ -66,6 +66,9 @@ char g_macs[kStripCount][18] = {
 uint8_t g_macLe[kStripCount][6] = {};
 
 bool g_altProtocol = true;
+constexpr uint32_t kStateSaveDelayMs = 3000;
+bool g_stateDirty = false;
+uint32_t g_stateSaveAtMs = 0;
 bool g_started = false;
 
 NimBLEClient* g_clients[kStripCount] = {};
@@ -226,6 +229,8 @@ void saveState() {
         g_prefs.putUChar(gKey, g_strips[i].rgb.g);
         g_prefs.putUChar(bKey, g_strips[i].rgb.b);
     }
+    g_stateDirty = false;
+    g_stateSaveAtMs = 0;
 }
 
 void loadState() {
@@ -562,6 +567,9 @@ bool LedNetWf::begin() {
 
 void LedNetWf::loop() {
     if (!g_started) return;
+    if (g_stateDirty && static_cast<int32_t>(millis() - g_stateSaveAtMs) >= 0) {
+        saveState();
+    }
 
     // 1. Подключаем устройства, найденные в scan-callback.
     for (int i = 0; i < kStripCount; i++) {
@@ -684,7 +692,8 @@ void LedNetWf::setBright(int strip, uint8_t bright) {
         g_strips[i].bright = bright;
         applyColor(i);
     }
-    saveState();
+    g_stateDirty = true;
+    g_stateSaveAtMs = static_cast<uint32_t>(millis()) + kStateSaveDelayMs;
 }
 
 void LedNetWf::applyState(int strip) {

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import os
+import stat
 import subprocess
 import sys
 import urllib.error
@@ -318,6 +319,29 @@ def test_download_model_rejects_unsafe_or_incomplete_zip(tmp_path, monkeypatch, 
     assert list(dest.glob(".vosk-dl-*")) == []
     assert not (tmp_path / "evil.txt").exists()
     assert not (dest / "evil.txt").exists()
+
+
+def test_download_model_rejects_zip_with_symlink(tmp_path, monkeypatch):
+    dest = tmp_path / "models"
+    url = "https://only.example/model.zip"
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
+        archive.writestr(f"{DEFAULT_MODEL_NAME}/am/final.mdl", b"model")
+        archive.writestr(f"{DEFAULT_MODEL_NAME}/conf/mfcc.conf", b"--sample-frequency=16000")
+        info = zipfile.ZipInfo(f"{DEFAULT_MODEL_NAME}/evil-link")
+        info.create_system = 3
+        info.external_attr = (stat.S_IFLNK | 0o777) << 16
+        archive.writestr(info, "/etc/passwd")
+    payload = buffer.getvalue()
+    monkeypatch.setattr(model_manager.urllib.request, "urlopen", opener_for(payload))
+
+    with pytest.raises(ModelDownloadError) as excinfo:
+        download_model(dest_root=dest, urls=(url,))
+
+    assert url in str(excinfo.value)
+    assert not (dest / DEFAULT_MODEL_NAME).exists()
+    assert list(dest.glob(".vosk-dl-*")) == []
+    assert not (dest / DEFAULT_MODEL_NAME / "evil-link").exists()
 
 
 # ---------- 7. ensure_model ----------

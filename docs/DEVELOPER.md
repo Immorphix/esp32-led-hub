@@ -331,7 +331,7 @@ firmware/src/           прошивка gateway/node (PlatformIO)
 docs/                   DEVELOPER.md, SPEECH_MODELS.md
 packaging/              тексты архивов (README_START, README_FLASH, THIRD_PARTY_NOTICES)
 tools/                  provision.py, set_wifi.py, download_vosk_model.py, make_release.py, verify_release.py
-tests/                  690 тестов (pytest), включая offscreen Qt, устройства, сценарии, загрузку модели, роль портов, упаковку релиза и встроенные Night/PIR targets
+tests/                  693 теста (pytest), включая offscreen Qt, устройства, сценарии, загрузку модели, роль портов, упаковку релиза и встроенные Night/PIR targets
 run_ledhub.py           точка входа для PyInstaller
 LED_Hub.spec            onedir-сборка Qt + Vosk
 ```
