@@ -209,7 +209,7 @@ class MainWindow(QMainWindow):
     def _start_motion(self) -> None:
         self.scenarios.set_scenario_running(False)
         if not self.animations.start_motion():
-            self._append_log("Сценарий движения выключен")
+            self._append_log(self.animations.last_error or "Сценарий движения выключен")
             return
         self.control.sync_from_app()
 

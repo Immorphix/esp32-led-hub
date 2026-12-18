@@ -7,6 +7,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from ...config import UserScenario
 from ...domain import animations
 from ...domain import scenario_player, strips
+from ...domain.targets import resolve_targets
 from ...voice import nlu
 
 TICK_MS = 100
@@ -32,6 +33,7 @@ class AnimationController(QObject):
         self._frames = None
         self._kind = ""
         self._target = 0
+        self._motion_targets: tuple[int, ...] = ()
         self.last_error = ""
         self._scenario_slots: list[int] = []
         self._scenario_dry_run = False
@@ -86,19 +88,32 @@ class AnimationController(QObject):
         return True
 
     def start_motion(self) -> bool:
+        self.last_error = ""
         scene = self.app.config.scenarios.motion
         if not scene.enabled:
             return False
+        slots = getattr(self.app, "slots", None) or []
+        if scene.targets:
+            indices = resolve_targets(slots, scene.targets)
+            if not indices:
+                self.last_error = "Нет доступных лент для сценария"
+                return False
+            profiles = [(scene.s1_fade, scene.s1_color)] * len(indices)
+        elif scene.target == 0:
+            indices = [1, 2]
+            profiles = [(scene.s1_fade, scene.s1_color), (scene.s2_fade, scene.s2_color)]
+        elif scene.target == 2:
+            indices = [2]
+            profiles = [(scene.s2_fade, scene.s2_color)]
+        else:
+            indices = [1]
+            profiles = [(scene.s1_fade, scene.s1_color)]
         self.cancel()
-        self.app.set_power(scene.target, True)
-        self._frames = animations.motion_frames(
-            scene.total_time,
-            scene.s1_fade,
-            scene.s1_color,
-            scene.s2_fade,
-            scene.s2_color,
-        )
-        self._begin("motion", scene.target, "Сценарий движения")
+        self._motion_targets = tuple(indices)
+        for index in indices:
+            self.app.set_power(index, True)
+        self._frames = animations.motion_frames_for(scene.total_time, profiles)
+        self._begin("motion", 0, "Сценарий движения")
         return True
 
     def start_scenario(self, scenario: UserScenario, dry_run: bool = False) -> bool:
@@ -108,38 +123,7 @@ class AnimationController(QObject):
             self.last_error = "В сценарии нет шагов"
             return False
         slots = getattr(self.app, "slots", None) or []
-        targets: list[int] = []
-
-        def _add(index: int) -> None:
-            if index not in targets:
-                targets.append(index)
-
-        for target in scenario.targets:
-            if target == "all":
-                for index, slot in enumerate(slots, start=1):
-                    if slot.node_online:
-                        _add(index)
-            elif target.startswith("mac:"):
-                mac = target[4:].lower()
-                for index, slot in enumerate(slots, start=1):
-                    if slot.mac.lower() == mac and slot.node_online:
-                        _add(index)
-            elif target.startswith("node:"):
-                parts = target.split(":")
-                if len(parts) != 3:
-                    continue
-                try:
-                    node_id = int(parts[1])
-                    strip_id = int(parts[2])
-                except ValueError:
-                    continue
-                for index, slot in enumerate(slots, start=1):
-                    if (
-                        slot.node == node_id
-                        and slot.strip == strip_id
-                        and slot.node_online
-                    ):
-                        _add(index)
+        targets = resolve_targets(slots, scenario.targets)
 
         initial_states = []
         if targets:
@@ -175,6 +159,7 @@ class AnimationController(QObject):
         self._frames = None
         self._kind = ""
         self._target = 0
+        self._motion_targets = ()
         self._scenario_slots = []
         self._scenario_dry_run = False
         self._scenario_elapsed_ms = 0
@@ -201,9 +186,14 @@ class AnimationController(QObject):
             self._tick_scenario(frame)
             return
         if isinstance(frame, animations.MotionFrame):
-            for index, strip_frame in ((1, frame.strip1), (2, frame.strip2)):
-                if self._target in (0, index):
+            if self._motion_targets:
+                strip_frames = frame.frames if frame.frames else (frame.strip1, frame.strip2)
+                for index, strip_frame in zip(self._motion_targets, strip_frames):
                     self._apply(index, strip_frame)
+            else:
+                for index, strip_frame in ((1, frame.strip1), (2, frame.strip2)):
+                    if self._target in (0, index):
+                        self._apply(index, strip_frame)
         else:
             self._apply(self._target, frame)
 

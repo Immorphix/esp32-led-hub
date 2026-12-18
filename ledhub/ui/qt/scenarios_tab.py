@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
 
 from ...config import UserScenario
 from ...ui import theme
-from .scenario_editor import ScenarioEditor
+from .scenario_editor import ScenarioEditor, TargetPicker
 from .scenario_wizard import ScenarioWizard
 
 
@@ -58,6 +58,10 @@ class ScenariosTab(QWidget):
         self._night_color = night.color
         self._s1_color = motion.s1_color
         self._s2_color = motion.s2_color
+        self._motion_s2_fade = motion.s2_fade
+        self._motion_s2_color = motion.s2_color
+        self._night_legacy = False
+        self._motion_legacy = False
         self._scenarios: list[UserScenario] = list(app.config.custom_scenarios)
         self._current_key: tuple[str, str] = ("builtin", "night")
         self._dirty = False
@@ -134,76 +138,94 @@ class ScenariosTab(QWidget):
 
     def _build_night(self) -> QGroupBox:
         box = QGroupBox("Ночной режим")
-        grid = QGridLayout(box)
-        self.night_enabled = QCheckBox("Включить ночной режим")
-        grid.addWidget(self.night_enabled, 0, 0, 1, 4)
+        layout = QVBoxLayout(box)
 
-        grid.addWidget(QLabel("Работает с:"), 1, 0)
+        self.night_enabled = QCheckBox("Включить ночной режим")
+        layout.addWidget(self.night_enabled)
+
+        time_row = QHBoxLayout()
+        time_row.addWidget(QLabel("Работает с:"))
         self.night_start = QLineEdit()
         self.night_start.setMaximumWidth(80)
-        grid.addWidget(self.night_start, 1, 1)
-        grid.addWidget(QLabel("до:"), 1, 2)
+        time_row.addWidget(self.night_start)
+        time_row.addWidget(QLabel("до:"))
         self.night_end = QLineEdit()
         self.night_end.setMaximumWidth(80)
-        grid.addWidget(self.night_end, 1, 3)
+        time_row.addWidget(self.night_end)
+        time_row.addStretch(1)
+        layout.addLayout(time_row)
 
-        grid.addWidget(QLabel("Для ленты:"), 2, 0)
-        self.night_target = QComboBox()
-        self.night_target.addItem("Обе ленты", 0)
-        self.night_target.addItem("Лента 1", 1)
-        self.night_target.addItem("Лента 2", 2)
-        grid.addWidget(self.night_target, 2, 1)
+        self.night_legacy_label = QLabel("")
+        self.night_legacy_label.setObjectName("muted")
+        self.night_legacy_label.setWordWrap(True)
+        self.night_legacy_label.setVisible(False)
+        layout.addWidget(self.night_legacy_label)
 
-        grid.addWidget(QLabel("Цвет:"), 2, 2)
+        picker_row = QHBoxLayout()
+        picker_row.addWidget(QLabel("Применять к лентам:"))
+        self.night_picker = TargetPicker()
+        self.night_picker.setObjectName("night_picker")
+        picker_row.addWidget(self.night_picker, 1)
+        layout.addLayout(picker_row)
+
+        params_row = QHBoxLayout()
+        params_row.addWidget(QLabel("Цвет:"))
         self.night_color_button = QPushButton()
         self.night_color_button.clicked.connect(
             lambda: self._pick_color(self._night_color, self._set_night_color)
         )
-        grid.addWidget(self.night_color_button, 2, 3)
-
-        grid.addWidget(QLabel("Яркость (%):"), 3, 0)
+        params_row.addWidget(self.night_color_button)
+        params_row.addWidget(QLabel("Яркость (%):"))
         self.night_bright = QSpinBox()
         self.night_bright.setRange(1, 100)
-        grid.addWidget(self.night_bright, 3, 1)
+        params_row.addWidget(self.night_bright)
+        params_row.addStretch(1)
+        layout.addLayout(params_row)
+
+        self.night_picker.changed.connect(self._on_night_picker_changed)
         return box
 
     def _build_motion(self) -> QGroupBox:
         box = QGroupBox("Датчик движения (PIR)")
-        grid = QGridLayout(box)
-        self.motion_enabled = QCheckBox("Включить сценарий движения")
-        grid.addWidget(self.motion_enabled, 0, 0, 1, 4)
+        layout = QVBoxLayout(box)
 
-        grid.addWidget(QLabel("Общее время (сек):"), 1, 0)
+        self.motion_enabled = QCheckBox("Включить сценарий движения")
+        layout.addWidget(self.motion_enabled)
+
+        time_row = QHBoxLayout()
+        time_row.addWidget(QLabel("Общее время (сек):"))
         self.motion_time = QSpinBox()
         self.motion_time.setRange(5, 300)
-        grid.addWidget(self.motion_time, 1, 1)
+        time_row.addWidget(self.motion_time)
+        time_row.addStretch(1)
+        layout.addLayout(time_row)
 
-        grid.addWidget(QLabel("Для ленты:"), 1, 2)
-        self.motion_target = QComboBox()
-        self.motion_target.addItem("Обе ленты", 0)
-        self.motion_target.addItem("Лента 1", 1)
-        self.motion_target.addItem("Лента 2", 2)
-        grid.addWidget(self.motion_target, 1, 3)
+        self.motion_legacy_label = QLabel("")
+        self.motion_legacy_label.setObjectName("muted")
+        self.motion_legacy_label.setWordWrap(True)
+        self.motion_legacy_label.setVisible(False)
+        layout.addWidget(self.motion_legacy_label)
 
-        grid.addWidget(QLabel("Лента 1: затухание (сек):"), 2, 0)
+        picker_row = QHBoxLayout()
+        picker_row.addWidget(QLabel("Применять к лентам:"))
+        self.motion_picker = TargetPicker()
+        self.motion_picker.setObjectName("motion_picker")
+        picker_row.addWidget(self.motion_picker, 1)
+        layout.addLayout(picker_row)
+
+        params_row = QHBoxLayout()
+        params_row.addWidget(QLabel("Затухание до цвета (сек):"))
         self.s1_fade = QSpinBox()
         self.s1_fade.setRange(1, 60)
-        grid.addWidget(self.s1_fade, 2, 1)
+        params_row.addWidget(self.s1_fade)
+        params_row.addWidget(QLabel("Цвет:"))
         self.s1_color_button = QPushButton()
         self.s1_color_button.clicked.connect(
             lambda: self._pick_color(self._s1_color, self._set_s1_color)
         )
-        grid.addWidget(self.s1_color_button, 2, 2)
-
-        grid.addWidget(QLabel("Лента 2: затухание (сек):"), 3, 0)
-        self.s2_fade = QSpinBox()
-        self.s2_fade.setRange(1, 60)
-        grid.addWidget(self.s2_fade, 3, 1)
-        self.s2_color_button = QPushButton()
-        self.s2_color_button.clicked.connect(
-            lambda: self._pick_color(self._s2_color, self._set_s2_color)
-        )
-        grid.addWidget(self.s2_color_button, 3, 2)
+        params_row.addWidget(self.s1_color_button)
+        params_row.addStretch(1)
+        layout.addLayout(params_row)
 
         hint = QLabel(
             "PIR на текущем стенде не подключён: настройки сохраняются; "
@@ -211,11 +233,13 @@ class ScenariosTab(QWidget):
         )
         hint.setObjectName("muted")
         hint.setWordWrap(True)
-        grid.addWidget(hint, 4, 0, 1, 4)
+        layout.addWidget(hint)
 
         self.test_motion = QPushButton("Тест движения")
         self.test_motion.clicked.connect(lambda: self.test_motion_requested.emit())
-        grid.addWidget(self.test_motion, 5, 0, 1, 2)
+        layout.addWidget(self.test_motion)
+
+        self.motion_picker.changed.connect(self._on_motion_picker_changed)
         return box
 
     # ---------- список сценариев ----------
@@ -435,25 +459,52 @@ class ScenariosTab(QWidget):
                 self.log("Ночной режим: время должно быть в формате ЧЧ:ММ")
                 return False
             scenarios = self.app.config.scenarios
+            if self._night_legacy:
+                night_targets: tuple[str, ...] = ()
+            else:
+                night_targets = self.night_picker.selected_targets()
+                if not night_targets:
+                    self.log("Ночной режим: выберите хотя бы одну ленту")
+                    return False
+            if self._motion_legacy:
+                motion_targets: tuple[str, ...] = ()
+            else:
+                motion_targets = self.motion_picker.selected_targets()
+                if not motion_targets:
+                    self.log("PIR: выберите хотя бы одну ленту")
+                    return False
             night = replace(
                 scenarios.night,
                 enabled=self.night_enabled.isChecked(),
                 start=start.strftime("%H:%M"),
                 end=end.strftime("%H:%M"),
-                target=int(self.night_target.currentData()),
+                target=int(scenarios.night.target),
                 color=self._night_color,
                 bright=self.night_bright.value(),
+                targets=night_targets,
             )
+            motion_s1_fade = self.s1_fade.value()
+            motion_s1_color = self._s1_color
+            if self._motion_legacy and scenarios.motion.target == 2:
+                motion_s2_fade = motion_s1_fade
+                motion_s2_color = motion_s1_color
+            else:
+                motion_s2_fade = self._motion_s2_fade
+                motion_s2_color = self._motion_s2_color
             motion = replace(
                 scenarios.motion,
                 enabled=self.motion_enabled.isChecked(),
                 total_time=self.motion_time.value(),
-                target=int(self.motion_target.currentData()),
-                s1_fade=self.s1_fade.value(),
-                s1_color=self._s1_color,
-                s2_fade=self.s2_fade.value(),
-                s2_color=self._s2_color,
+                target=int(scenarios.motion.target),
+                s1_fade=motion_s1_fade,
+                s1_color=motion_s1_color,
+                s2_fade=motion_s2_fade,
+                s2_color=motion_s2_color,
+                targets=motion_targets,
             )
+            self._motion_s2_fade = motion_s2_fade
+            self._motion_s2_color = motion_s2_color
+            self._s2_color = motion_s2_color
             self.app.config = replace(
                 self.app.config, scenarios=replace(scenarios, night=night, motion=motion)
             )
@@ -479,23 +530,92 @@ class ScenariosTab(QWidget):
         self.log(f"Сценарий сохранён: {sc.name}")
         return True
 
-    def _load(self) -> None:
-        night = self.app.config.scenarios.night
-        motion = self.app.config.scenarios.motion
-        self.night_enabled.setChecked(night.enabled)
-        self.night_start.setText(night.start)
-        self.night_end.setText(night.end)
-        self.night_target.setCurrentIndex(max(0, self.night_target.findData(night.target)))
-        self.night_bright.setValue(night.bright)
-        self._set_night_color(night.color, save=False)
+    @staticmethod
+    def _legacy_night_text(target: int) -> str:
+        if target == 0:
+            where = "обе ленты (узлы 1 и 2)"
+        elif target == 2:
+            where = "узел 2"
+        else:
+            where = "узел 1"
+        return (
+            f"Сейчас используется старая адресация: {where}. "
+            "Выберите реальные ленты ниже и сохраните настройки."
+        )
 
-        self.motion_enabled.setChecked(motion.enabled)
-        self.motion_time.setValue(motion.total_time)
-        self.motion_target.setCurrentIndex(max(0, self.motion_target.findData(motion.target)))
-        self.s1_fade.setValue(motion.s1_fade)
-        self.s2_fade.setValue(motion.s2_fade)
-        self._set_s1_color(motion.s1_color, save=False)
-        self._set_s2_color(motion.s2_color, save=False)
+    @staticmethod
+    def _legacy_motion_text(target: int) -> str:
+        if target == 0:
+            where = "обе старые ленты (слоты 1 и 2)"
+        elif target == 2:
+            where = "старая лента 2 (слот 2)"
+        else:
+            where = "старая лента 1 (слот 1)"
+        return (
+            f"Сейчас используется старая адресация: {where}. "
+            "Выберите реальные ленты ниже и сохраните настройки."
+        )
+
+    def _on_night_picker_changed(self) -> None:
+        if self._loading:
+            return
+        self._night_legacy = False
+        self.night_legacy_label.setVisible(False)
+
+    def _on_motion_picker_changed(self) -> None:
+        if self._loading:
+            return
+        self._motion_legacy = False
+        self.motion_legacy_label.setVisible(False)
+
+    def _load(self) -> None:
+        self._loading = True
+        try:
+            night = self.app.config.scenarios.night
+            motion = self.app.config.scenarios.motion
+            self.night_enabled.setChecked(night.enabled)
+            self.night_start.setText(night.start)
+            self.night_end.setText(night.end)
+            self.night_bright.setValue(night.bright)
+            self._set_night_color(night.color, save=False)
+            self._night_legacy = not bool(night.targets)
+            self.night_picker.set_slots(
+                self.app.slots,
+                selected=night.targets if night.targets else ("all",),
+            )
+            if self._night_legacy:
+                self.night_picker.clear_selection()
+                self.night_legacy_label.setText(self._legacy_night_text(night.target))
+            else:
+                self.night_picker.set_targets(night.targets)
+            self.night_legacy_label.setVisible(self._night_legacy)
+
+            self.motion_enabled.setChecked(motion.enabled)
+            self.motion_time.setValue(motion.total_time)
+            self._motion_s2_fade = motion.s2_fade
+            self._motion_s2_color = motion.s2_color
+            self._s2_color = motion.s2_color
+            self._motion_legacy = not bool(motion.targets)
+            self.motion_picker.set_slots(
+                self.app.slots,
+                selected=motion.targets if motion.targets else ("all",),
+            )
+            if self._motion_legacy:
+                self.motion_picker.clear_selection()
+                self.motion_legacy_label.setText(self._legacy_motion_text(motion.target))
+                effective_fade, effective_color = (
+                    (motion.s2_fade, motion.s2_color)
+                    if motion.target == 2
+                    else (motion.s1_fade, motion.s1_color)
+                )
+            else:
+                self.motion_picker.set_targets(motion.targets)
+                effective_fade, effective_color = motion.s1_fade, motion.s1_color
+            self.s1_fade.setValue(effective_fade)
+            self._set_s1_color(effective_color, save=False)
+            self.motion_legacy_label.setVisible(self._motion_legacy)
+        finally:
+            self._loading = False
 
     # ---------- цвета ----------
 
@@ -526,7 +646,9 @@ class ScenariosTab(QWidget):
 
     def _set_s2_color(self, rgb: tuple[int, int, int], save: bool = True) -> None:
         self._s2_color = rgb
-        self._style_color_button(self.s2_color_button, rgb)
+        button = getattr(self, "s2_color_button", None)
+        if button is not None:
+            self._style_color_button(button, rgb)
         if save:
             self._save()
 
@@ -534,6 +656,14 @@ class ScenariosTab(QWidget):
 
     def refresh_slots(self) -> None:
         self.editor.set_slots(self.app.slots)
+        self._refresh_builtin_picker(self.night_picker, self._night_legacy)
+        self._refresh_builtin_picker(self.motion_picker, self._motion_legacy)
+
+    def _refresh_builtin_picker(self, picker: TargetPicker, legacy: bool) -> None:
+        selected = () if legacy else picker.selected_targets()
+        picker.set_slots(self.app.slots, selected=selected if selected else ("all",))
+        if legacy or not selected:
+            picker.clear_selection()
 
     def set_scenario_running(self, running: bool) -> None:
         self._running = running

@@ -13,6 +13,7 @@ from typing import Callable, Iterable, Protocol
 
 from .config import AppConfig
 from .domain import scenes, strips
+from .domain.targets import resolve_targets
 from .hardware import protocol
 from .voice import nlu
 
@@ -247,17 +248,29 @@ class LedHubApp:
         night = self.config.scenarios.night
         if not night.enabled:
             return None
-        try:
-            hour, minute = (int(part) for part in now_hhmm.split(":"))
-        except ValueError:
-            return None
         from datetime import time as clock_time
 
-        if not scenes.is_night_time(clock_time(hour, minute), night.start, night.end):
+        try:
+            hour, minute = (int(part) for part in now_hhmm.split(":"))
+            moment = clock_time(hour, minute)
+        except ValueError:
             return None
+        if not scenes.is_night_time(moment, night.start, night.end):
+            return None
+        if night.targets:
+            indices = resolve_targets(self.slots, night.targets)
+            if not indices:
+                return None
+            return scenes.plan_night_slots(indices, night.color, night.bright)
         return scenes.plan_night_action(night.target, night.color, night.bright)
 
     def apply_night(self, action: scenes.NightAction) -> None:
+        if action.slots:
+            for index in action.slots:
+                self.set_power(index, True)
+                self.set_brightness(index, action.bright)
+                self.set_color(index, action.rgb)
+            return
         for prefix in action.prefixes:
             self.sender.send(f"{prefix} on")
             self.sender.send(f"{prefix} bri {action.bright}")

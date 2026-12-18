@@ -7,7 +7,8 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 from typing import Iterator
 
 from .strips import RGB, lerp_rgb
@@ -27,8 +28,9 @@ class Frame:
 
 @dataclass(frozen=True)
 class MotionFrame:
-    strip1: Frame
-    strip2: Frame
+    strip1: Frame = field(default_factory=Frame)
+    strip2: Frame = field(default_factory=Frame)
+    frames: tuple[Frame, ...] = ()
 
 
 def fade_out_frames(
@@ -76,6 +78,29 @@ def motion_frames(
         yield MotionFrame(
             strip1=_motion_strip(step, total_steps, phase1, s1_color),
             strip2=_motion_strip(step, total_steps, phase2, s2_color),
+        )
+
+
+def motion_frames_for(
+    total_time: int,
+    profiles: Sequence[tuple[int, RGB]],
+    steps_per_sec: int = STEPS_PER_SEC,
+) -> Iterator[MotionFrame]:
+    """PIR для произвольного числа лент; profiles = [(fade_sec, color), ...]."""
+    if not profiles:
+        return
+    total_steps = max(1, int(round(total_time * steps_per_sec)))
+    phase_steps = [
+        max(0, min(total_steps, int(round(fade * steps_per_sec))))
+        for fade, _color in profiles
+    ]
+    colors = [color for _fade, color in profiles]
+    for step in range(total_steps + 1):
+        yield MotionFrame(
+            frames=tuple(
+                _motion_strip(step, total_steps, phase, color)
+                for phase, color in zip(phase_steps, colors)
+            )
         )
 
 

@@ -25,6 +25,7 @@ SCENARIO_KINDS = ("color", "brightness", "power", "pause", "blink")
 MAX_SCENARIO_STEPS = 32
 MAX_CUSTOM_SCENARIOS = 50
 MAX_SCENARIO_TARGETS = 8
+MAX_BUILTIN_TARGETS = 32
 
 DEFAULT_STRIP_STATES: list[dict[str, Any]] = [
     {"r": 255, "g": 190, "b": 110, "power": True, "bright": 100, "cct": 30},
@@ -47,6 +48,7 @@ class MotionScene:
     s1_color: RGB = (255, 0, 0)
     s2_fade: int = 10
     s2_color: RGB = (0, 0, 255)
+    targets: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -59,6 +61,7 @@ class NightScene:
     target: int = 1
     color: RGB = (255, 40, 0)
     bright: int = 5
+    targets: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -204,6 +207,22 @@ def _clean_target(value: Any) -> str | None:
     return None
 
 
+def _scene_targets_from(raw: Any) -> tuple[str, ...]:
+    """Явные цели встроенного сценария; пусто/мусор -> () (легаси-режим по target)."""
+    if not isinstance(raw, (list, tuple)):
+        return ()
+    result: list[str] = []
+    for item in raw:
+        target = _clean_target(item)
+        if target is None:
+            continue
+        if target == "all":
+            return ("all",)
+        if target not in result and len(result) < MAX_BUILTIN_TARGETS:
+            result.append(target)
+    return tuple(result)
+
+
 def _step_from(raw: Any) -> ScenarioStep | None:
     """Разбирает шаг; неизвестный kind или не mapping -> None."""
     if not isinstance(raw, Mapping):
@@ -334,6 +353,7 @@ def _motion_from(raw: Any, default: MotionScene) -> MotionScene:
         s1_color=_as_color(raw.get("s1_color"), default.s1_color),
         s2_fade=_as_int(raw.get("s2_fade"), default.s2_fade),
         s2_color=_as_color(raw.get("s2_color"), default.s2_color),
+        targets=_scene_targets_from(raw.get("targets")),
     )
 
 
@@ -347,6 +367,7 @@ def _night_from(raw: Any, default: NightScene) -> NightScene:
         target=_as_int(raw.get("target"), default.target),
         color=_as_color(raw.get("color"), default.color),
         bright=_as_int(raw.get("bright"), default.bright),
+        targets=_scene_targets_from(raw.get("targets")),
     )
 
 
@@ -396,6 +417,7 @@ class AppConfig:
                     "s1_color": list(motion.s1_color),
                     "s2_fade": motion.s2_fade,
                     "s2_color": list(motion.s2_color),
+                    "targets": list(motion.targets),
                 },
                 "night": {
                     "enabled": bool(night.enabled),
@@ -404,6 +426,7 @@ class AppConfig:
                     "target": int(night.target),
                     "color": list(night.color),
                     "bright": night.bright,
+                    "targets": list(night.targets),
                 },
             },
             "custom_scenarios": [_scenario_mapping(scenario) for scenario in self.custom_scenarios],

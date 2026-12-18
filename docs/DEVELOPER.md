@@ -2,7 +2,7 @@
 
 > Пользовательская инструкция «скачал → запустил» — в [README.md](../README.md).
 > Голосовые модели, ссылки на Vosk и альтернативы — в [docs/SPEECH_MODELS.md](SPEECH_MODELS.md).
-> Версия main: 2.7.0.
+> Версия main: 2.7.1.
 
 Управление BLE-лентами LEDnetWF через ESP32-S3: шлюз + узлы по ESP-NOW,
 веб-мастер на шлюзе и настольное приложение на PySide6.
@@ -15,11 +15,11 @@
 - **Приложение** — `python -m ledhub` (PySide6) или готовый
   `dist\LED_Hub\LED_Hub.exe`; работает по USB без сети.
 
-Последний релиз — **2.6.0** (PROTO 4, до 4 BLE-лент на узел, WebSocket, OTA узлов и шифрование ESP-NOW).
-В `main` сейчас **2.7.0**.
+Последний релиз — **2.7.0** (PROTO 4, до 4 BLE-лент на узел, WebSocket, OTA узлов, шифрование ESP-NOW, автоскачивание Vosk-модели и упаковка релизов).
+В `main` сейчас **2.7.1**.
 
 Что нового — в
-[GitHub Releases](https://github.com/Immorphix/esp32-led-hub/releases/tag/v2.6.0).
+[GitHub Releases](https://github.com/Immorphix/esp32-led-hub/releases/tag/v2.7.0).
 
 ## Что умеет
 
@@ -42,7 +42,7 @@
   мастер (название, реальные ленты, общая длительность, 1..32 шагов, повтор),
   шаги «Цвет/Яркость/Питание/Пауза/Мигание» с длительностью и плавным переходом,
   таймлайн и прогресс, предпросмотр без отправки на ленты и запуск/стоп на
-  выбранных лентах, копирование/удаление, сохранение в `custom_scenarios`.
+  выбранных лентах, копирование/удаление, сохранение в `custom_scenarios`. Для встроенных «Ночного режима» и PIR в UI тоже выбираются реальные ленты; пустое поле targets — легаси-режим старого target для совместимости.
 
 ## Архитектура
 
@@ -103,7 +103,7 @@
 .\build_exe.bat
 ```
 
-Скрипт ставит `requirements-dev.txt`, собирает `dist\LED_Hub\LED_Hub.exe` (onedir, PySide6 + Vosk runtime) по `LED_Hub.spec`. Модель Vosk в `dist` не копируется — приложение скачивает её в `%LOCALAPPDATA%\LEDHub\models` по кнопке микрофона (или берите `LEDHUB_VOSK_MODEL`). Готовый архив для пользователя без модели собирается `python tools\make_release.py --version 2.7.0`, проверяется `python tools\verify_release.py --manifest ...`; модель выкладывается отдельным ассетом `vosk-model-small-ru-0.22.zip`.
+Скрипт ставит `requirements-dev.txt`, собирает `dist\LED_Hub\LED_Hub.exe` (onedir, PySide6 + Vosk runtime) по `LED_Hub.spec`. Модель Vosk в `dist` не копируется — приложение скачивает её в `%LOCALAPPDATA%\LEDHub\models` по кнопке микрофона (или берите `LEDHUB_VOSK_MODEL`). Готовый архив для пользователя без модели собирается `python tools\make_release.py --version 2.7.1`, проверяется `python tools\verify_release.py --manifest ...`; модель выкладывается отдельным ассетом `vosk-model-small-ru-0.22.zip`.
 
 ## Быстрый старт: прошивка
 
@@ -199,12 +199,13 @@ IP выдаёт роутер по DHCP и он может измениться �
 
 ## Сценарии (Qt)
 
-- **Встроенные:** «Ночной режим» и «Датчик движения (PIR)» — перенесены в общий список (пока используют старую адресацию 2 ленты/узла).
+- **Встроенные:** «Ночной режим» и «Датчик движения (PIR)» — в общем списке. В формах используется `TargetPicker` с реальными лентами; `NightScene.targets`/`MotionScene.targets` — `all`/`mac:<mac>`/`node:<N>:<S>`, пустое значение `targets=()` оставлено легаси-режимом по старому `target` для совместимости. PIR в явном режиме применяет общий профиль `s1_fade`/`s1_color` ко всем выбранным лентам; `s2_*` сохраняются в конфиге для старых настроек. Ночной режим шлёт `node N S on/bri/rgb` через `set_*` и обновляет состояние слотов.
 - **Мои сценарии:** кнопка «＋ Создать» открывает мастер: название, выбор реальных лент (или «Все ленты»), общая длительность, количество шагов 1..32, повтор «Один раз / N раз / Бесконечно». Мастер создаёт N шагов с равной длительностью.
 - **Редактор шагов:** карточки с действием, параметрами, «Длительностью, с» и «Переходом, с»; кнопки ↑/↓, дублировать, удалить и быстрые «+ Цвет/+ Яркость/+ Мигание/+ Пауза/+ Питание». Переход — часть времени шага в начале (2 с плавно + 3 с держать внутри шага 5 с). Действия: цвет, яркость, вкл/выкл, пауза, мигание (количество × период); цвет/яркость/мигание автоматически включают ленту, у выключения переход работает как затухание.
 - **Цели** хранятся стабильно: `all`, `mac:<mac>`, `node:<N>:<S>`; недоступные/offline ленты пропускаются с сообщением. Запуск не меняет выбранную цель в «Управлении».
 - **Запуск:** «▶ Предпросмотр» проигрывает таймлайн/прогресс без команд на ленты (`dry_run`), «▶ Запустить» шлёт команды `node N S …`, «■ Стоп» отменяет; ручная команда/голос тоже отменяют сценарий. После завершения ленты остаются в конечном состоянии (автовозврата нет).
 - Сценарии сохраняются в `led_hub_config.json` в ключе `custom_scenarios` (после `scenarios`); старые конфиги читаются без изменений. Копия/удаление сохраняются сразу, правки шагов — по «Сохранить настройки»; при переключении/закрытии с несохранёнными правками приложение спрашивает подтверждение.
+- Выбор лент встроенных сценариев: `domain/targets.py` (`resolve_targets` для `all`/`mac:`/`node:N:S`, только `node_online`); `NightAction.slots` + `plan_night_slots`, `app.night_action`/`apply_night`; `MotionFrame.frames` + `motion_frames_for`, `AnimationController._motion_targets`; `TargetPicker.clear_selection()` для легаси-режима; `scenarios_tab.py` хранит `_night_legacy`/`_motion_legacy`, общий профиль PIR и обновляет все три пикера в `refresh_slots`.
 
 ## Несколько узлов, дубли и BLE-арбитраж
 
@@ -308,7 +309,7 @@ curl.exe -X POST "http://<IP-шлюза>/api/ota/start?node=1&token=<WEB_TOKEN>"
 
 ## Сборка релиза и проверка
 
-- `tools/make_release.py --version 2.7.0 [--out-dir ...]`: собирает 4 ассета — `ledhub-<ver>-windows-x64.zip` (LED_Hub.exe + `_internal` + README_START/THIRD_PARTY_NOTICES, БЕЗ `led_hub_config.json` и без Vosk-модели), `vosk-model-small-ru-0.22.zip` (из `%LOCALAPPDATA%\LEDHub\models`), `ledhub-<ver>-gateway.zip` и `-node.zip` (плоско: bootloader/boot_app0/partitions/firmware/firmware.factory.bin/README_FLASH), плюс `release_manifest.json`.
+- `tools/make_release.py --version 2.7.1 [--out-dir ...]`: собирает 4 ассета — `ledhub-<ver>-windows-x64.zip` (LED_Hub.exe + `_internal` + README_START/THIRD_PARTY_NOTICES, БЕЗ `led_hub_config.json` и без Vosk-модели), `vosk-model-small-ru-0.22.zip` (из `%LOCALAPPDATA%\LEDHub\models`), `ledhub-<ver>-gateway.zip` и `-node.zip` (плоско: bootloader/boot_app0/partitions/firmware/firmware.factory.bin/README_FLASH), плюс `release_manifest.json`.
 - `tools/verify_release.py --manifest <...> [--no-smoke]`: проверяет размеры/SHA-256/zip-структуру/отсутствие конфига/модели в app-zip и запускает `LED_Hub.exe --smoke` из распакованного архива.
 - `packaging/README_START.txt`, `README_FLASH.txt`, `THIRD_PARTY_NOTICES.txt` — тексты внутри архивов.
 - Прошивка: `firmware.factory.bin` одним файлом по 0x0; `boot_app0.bin` по 0xF000 (не 0xe000).
@@ -328,7 +329,7 @@ firmware/src/           прошивка gateway/node (PlatformIO)
 docs/                   DEVELOPER.md, SPEECH_MODELS.md
 packaging/              тексты архивов (README_START, README_FLASH, THIRD_PARTY_NOTICES)
 tools/                  provision.py, set_wifi.py, download_vosk_model.py, make_release.py, verify_release.py
-tests/                  608 тестов (pytest), включая offscreen Qt, устройства, сценарии, загрузку модели, роль портов и упаковку релиза
+tests/                  690 тестов (pytest), включая offscreen Qt, устройства, сценарии, загрузку модели, роль портов, упаковку релиза и встроенные Night/PIR targets
 run_ledhub.py           точка входа для PyInstaller
 LED_Hub.spec            onedir-сборка Qt + Vosk
 ```
@@ -336,7 +337,7 @@ LED_Hub.spec            onedir-сборка Qt + Vosk
 ## Ограничения 2.7
 
 - `PROTO_VERSION 4`: шлюз и все узлы прошиваются одной сборкой 2.7.
-- Встроенные ночной режим и PIR пока используют старую адресацию на 2 ленты/узла; кастомные сценарии работают с реальными лентами (`all`/`mac:`/`node:N:S`).
+- Старые конфиги «Ночного режима» и PIR без поля targets продолжают работать по прежней адресации; после выбора реальных лент и сохранения используются выбранные слоты.
 - **NimBLE и 4 ленты — экспериментально.** По умолчанию NimBLE-Arduino держит
   3 BLE-соединения; для 4 лимит поднят принудительно через
   `include/nim_override.h` (`CONFIG_BT_NIMBLE_MAX_CONNECTIONS=4`, host

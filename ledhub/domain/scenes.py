@@ -54,6 +54,7 @@ class NightAction:
     prefixes: tuple[str, ...]
     rgb: tuple[int, int, int]
     bright: int
+    slots: tuple[int, ...] = ()
 
 
 def plan_night_action(target: int, color: tuple[int, int, int], bright: int) -> NightAction:
@@ -62,4 +63,14 @@ def plan_night_action(target: int, color: tuple[int, int, int], bright: int) -> 
         prefixes=tuple(night_target_prefixes(int(target))),
         rgb=tuple(color),  # type: ignore[arg-type]
         bright=max(0, min(100, int(bright))),
+    )
+
+
+def plan_night_slots(indices: tuple[int, ...] | list[int], color: tuple[int, int, int], bright: int) -> NightAction:
+    """Ночное действие для реальных слотов (1-based индексы app.slots)."""
+    return NightAction(
+        prefixes=(),
+        rgb=tuple(color),  # type: ignore[arg-type]
+        bright=max(0, min(100, int(bright))),
+        slots=tuple(int(index) for index in indices),
     )

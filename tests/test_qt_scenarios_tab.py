@@ -182,17 +182,19 @@ def test_scenarios_tab_builtin_list_switch_and_motion_signal(qapp):
     assert tab.night_enabled.isChecked() is night.enabled
     assert tab.night_start.text() == night.start
     assert tab.night_end.text() == night.end
-    assert tab.night_target.currentData() == night.target
+    assert tab.night_picker.selected_targets() == ()
+    assert tab._night_legacy is True
     assert tab.night_bright.value() == night.bright
     assert tab._night_color == night.color
 
     assert tab.motion_enabled.isChecked() is motion.enabled
     assert tab.motion_time.value() == motion.total_time
-    assert tab.motion_target.currentData() == motion.target
+    assert tab.motion_picker.selected_targets() == ()
+    assert tab._motion_legacy is True
     assert tab.s1_fade.value() == motion.s1_fade
-    assert tab.s2_fade.value() == motion.s2_fade
+    assert tab._motion_s2_fade == motion.s2_fade
     assert tab._s1_color == motion.s1_color
-    assert tab._s2_color == motion.s2_color
+    assert tab._motion_s2_color == motion.s2_color
     assert changes == []
     assert logs == []
 
@@ -225,17 +227,24 @@ def test_scenarios_tab_loads_custom_night_and_motion_from_config(qapp):
     assert tab.night_enabled.isChecked() is False
     assert tab.night_start.text() == "22:15"
     assert tab.night_end.text() == "06:45"
-    assert tab.night_target.currentData() == 2
+    assert tab.night_picker.selected_targets() == ()
+    assert tab._night_legacy is True
+    assert "старая адресация" in tab.night_legacy_label.text()
+    assert "узел 2" in tab.night_legacy_label.text()
     assert tab.night_bright.value() == 42
     assert tab._night_color == (1, 2, 3)
 
     assert tab.motion_enabled.isChecked() is False
     assert tab.motion_time.value() == 25
-    assert tab.motion_target.currentData() == 2
-    assert tab.s1_fade.value() == 7
-    assert tab.s2_fade.value() == 9
-    assert tab._s1_color == (4, 5, 6)
-    assert tab._s2_color == (7, 8, 9)
+    assert tab.motion_picker.selected_targets() == ()
+    assert tab._motion_legacy is True
+    assert "старая адресация" in tab.motion_legacy_label.text()
+    assert "лента 2" in tab.motion_legacy_label.text()
+    # В легаси target=2 общий профиль UI показывает эффективные s2-значения.
+    assert tab.s1_fade.value() == 9
+    assert tab._s1_color == (7, 8, 9)
+    assert tab._motion_s2_fade == 9
+    assert tab._motion_s2_color == (7, 8, 9)
 
 
 # ---------- 2. Добавление пользовательского сценария ----------

@@ -115,6 +115,8 @@ class TargetPicker(QWidget):
                 text += f" · {slot.mac}"
             if slot.online:
                 text += " · ONLINE"
+            else:
+                text += " · OFFLINE"
             self._add_slot_check(target_id, text)
             known.add(target_id)
 
@@ -146,6 +148,19 @@ class TargetPicker(QWidget):
             enabled = not self.all_check.isChecked()
             for box in self._checks.values():
                 box.setEnabled(enabled)
+        finally:
+            del blocker
+            self._updating = False
+
+    def clear_selection(self) -> None:
+        """Снять все отметки без эмита changed (для легаси-режима встроенных сценариев)."""
+        self._updating = True
+        blocker = QSignalBlocker(self.all_check)
+        try:
+            self.all_check.setChecked(False)
+            for box in self._checks.values():
+                box.setChecked(False)
+                box.setEnabled(True)
         finally:
             del blocker
             self._updating = False
