@@ -8,14 +8,21 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 CONFIG_FILE = "led_hub_config.json"
 
 RGB = tuple[int, int, int]
+
+SCENARIO_KINDS = ("color", "brightness", "power", "pause", "blink")
+MAX_SCENARIO_STEPS = 32
+MAX_CUSTOM_SCENARIOS = 50
+MAX_SCENARIO_TARGETS = 8
 
 DEFAULT_STRIP_STATES: list[dict[str, Any]] = [
     {"r": 255, "g": 190, "b": 110, "power": True, "bright": 100, "cct": 30},
@@ -58,6 +65,32 @@ class Scenarios:
 
     motion: MotionScene = field(default_factory=MotionScene)
     night: NightScene = field(default_factory=NightScene)
+
+
+@dataclass(frozen=True)
+class ScenarioStep:
+    """Один шаг пользовательского сценария."""
+
+    kind: str = "color"  # color | brightness | power | pause | blink
+    rgb: RGB = (255, 190, 110)
+    bright: int = 100
+    power: bool = True
+    duration_sec: float = 2.0
+    transition_sec: float = 0.0
+    count: int = 3
+    period_sec: float = 0.5
+
+
+@dataclass(frozen=True)
+class UserScenario:
+    """Пользовательский сценарий: цель, повтор и шаги."""
+
+    id: str = field(default_factory=lambda: uuid4().hex)
+    name: str = "Мой сценарий"
+    targets: tuple[str, ...] = ("all",)
+    repeat_forever: bool = False
+    repeat_count: int = 1
+    steps: tuple[ScenarioStep, ...] = ()
 
 
 def _as_int(value: Any, default: int) -> int:
@@ -130,6 +163,164 @@ def _clean_mac(value: Any) -> str:
     return key
 
 
+def _as_seconds(value: Any, default: float, minimum: float, maximum: float) -> float:
+    """Секунды с округлением до 0.1, конечные и в пределах [minimum, maximum]."""
+    try:
+        result = float(value)
+    except (TypeError, ValueError):
+        return round(default, 1)
+    if not math.isfinite(result):
+        return round(default, 1)
+    result = max(minimum, min(maximum, result))
+    return round(result, 1)
+
+
+def _as_bool(value: Any, default: bool) -> bool:
+    return value if isinstance(value, bool) else default
+
+
+def _clean_target(value: Any) -> str | None:
+    """Цель сценария: all, mac:<mac>, node:<N>:<S>."""
+    if not isinstance(value, str):
+        return None
+    raw = value.strip().lower()
+    if raw == "all":
+        return "all"
+    if raw.startswith("mac:"):
+        mac = _clean_mac(raw[4:])
+        return f"mac:{mac}" if mac else None
+    if raw.startswith("node:"):
+        parts = raw.split(":")
+        if len(parts) == 3:
+            try:
+                node_id = int(parts[1])
+                strip_id = int(parts[2])
+            except ValueError:
+                return None
+            if 1 <= node_id <= 8 and 1 <= strip_id <= 4:
+                return f"node:{node_id}:{strip_id}"
+    return None
+
+
+def _step_from(raw: Any) -> ScenarioStep | None:
+    """Разбирает шаг; неизвестный kind или не mapping -> None."""
+    if not isinstance(raw, Mapping):
+        return None
+    kind = raw.get("kind")
+    if kind not in SCENARIO_KINDS:
+        return None
+    base = ScenarioStep()
+    rgb = _as_color(raw.get("rgb"), base.rgb)
+    bright = max(0, min(100, _as_int(raw.get("bright"), base.bright)))
+    power = _as_bool(raw.get("power"), base.power)
+    count = max(1, min(20, _as_int(raw.get("count"), base.count)))
+    period_sec = _as_seconds(raw.get("period_sec"), base.period_sec, 0.1, 10.0)
+    duration_sec = _as_seconds(raw.get("duration_sec"), base.duration_sec, 0.1, 600.0)
+    if kind == "blink":
+        duration_sec = max(0.1, min(600.0, round(count * period_sec, 1)))
+    transition_sec = _as_seconds(raw.get("transition_sec"), base.transition_sec, 0.0, duration_sec)
+    if kind in ("pause", "blink"):
+        transition_sec = 0.0
+    return ScenarioStep(
+        kind=kind,
+        rgb=rgb,
+        bright=bright,
+        power=power,
+        duration_sec=duration_sec,
+        transition_sec=transition_sec,
+        count=count,
+        period_sec=period_sec,
+    )
+
+
+def _user_scenario_from(raw: Any, used_ids: set[str] | None = None) -> UserScenario | None:
+    """Разбирает пользовательский сценарий; без валидных шагов -> None."""
+    if not isinstance(raw, Mapping):
+        return None
+    raw_steps = raw.get("steps")
+    if not isinstance(raw_steps, list):
+        return None
+    steps: list[ScenarioStep] = []
+    for item in raw_steps:
+        step = _step_from(item)
+        if step is not None:
+            steps.append(step)
+        if len(steps) >= MAX_SCENARIO_STEPS:
+            break
+    if not steps:
+        return None
+    raw_id = raw.get("id")
+    scenario_id = raw_id.strip() if isinstance(raw_id, str) else ""
+    valid_id = bool(scenario_id) and len(scenario_id) <= 64 and all(
+        ch.isalnum() or ch in "-_" for ch in scenario_id
+    )
+    if not valid_id or (used_ids is not None and scenario_id in used_ids):
+        scenario_id = uuid4().hex
+    if used_ids is not None:
+        used_ids.add(scenario_id)
+    raw_name = raw.get("name")
+    name = " ".join(raw_name.split())[:32] if isinstance(raw_name, str) else ""
+    if not name:
+        name = "Мой сценарий"
+    raw_targets = raw.get("targets")
+    targets: list[str] = []
+    if isinstance(raw_targets, (list, tuple)):
+        for item in raw_targets:
+            target = _clean_target(item)
+            if target is not None and target not in targets:
+                targets.append(target)
+            if len(targets) >= MAX_SCENARIO_TARGETS:
+                break
+    if not targets or "all" in targets:
+        targets = ["all"]
+    return UserScenario(
+        id=scenario_id,
+        name=name,
+        targets=tuple(targets),
+        repeat_forever=_as_bool(raw.get("repeat_forever"), False),
+        repeat_count=max(1, min(999, _as_int(raw.get("repeat_count"), 1))),
+        steps=tuple(steps),
+    )
+
+
+def _custom_scenarios_from(raw: Any) -> list[UserScenario]:
+    if not isinstance(raw, list):
+        return []
+    result: list[UserScenario] = []
+    used_ids: set[str] = set()
+    for item in raw:
+        scenario = _user_scenario_from(item, used_ids)
+        if scenario is not None:
+            result.append(scenario)
+        if len(result) >= MAX_CUSTOM_SCENARIOS:
+            break
+    return result
+
+
+def _step_mapping(step: ScenarioStep) -> dict[str, Any]:
+    return {
+        "kind": step.kind,
+        "rgb": list(step.rgb),
+        "bright": int(step.bright),
+        "power": bool(step.power),
+        "duration_sec": float(step.duration_sec),
+        "transition_sec": float(step.transition_sec),
+        "count": int(step.count),
+        "period_sec": float(step.period_sec),
+    }
+
+
+def _scenario_mapping(scenario: UserScenario) -> dict[str, Any]:
+    return {
+        "id": scenario.id,
+        "name": scenario.name,
+        "targets": list(scenario.targets),
+        "repeat_forever": bool(scenario.repeat_forever),
+        "repeat_count": int(scenario.repeat_count),
+        "steps": [_step_mapping(step) for step in scenario.steps],
+    }
+
+
 def _motion_from(raw: Any, default: MotionScene) -> MotionScene:
     if not isinstance(raw, Mapping):
         return default
@@ -180,6 +371,7 @@ class AppConfig:
     port: str | None = DEFAULT_PORT
     baud: int | None = DEFAULT_BAUD
     scenarios: Scenarios = field(default_factory=Scenarios)
+    custom_scenarios: list[UserScenario] = field(default_factory=list)
 
     def to_mapping(self) -> dict[str, Any]:
         """JSON-представление в порядке ключей старого save_config."""
@@ -212,6 +404,7 @@ class AppConfig:
                     "bright": night.bright,
                 },
             },
+            "custom_scenarios": [_scenario_mapping(scenario) for scenario in self.custom_scenarios],
         }
 
     @classmethod
@@ -250,6 +443,7 @@ class AppConfig:
             port=port,
             baud=baud,
             scenarios=_scenarios_from(data.get("scenarios"), defaults.scenarios),
+            custom_scenarios=_custom_scenarios_from(data.get("custom_scenarios")),
         )
 
 

@@ -284,6 +284,7 @@ class LedHubApp:
             port=self.config.port,
             baud=self.config.baud,
             scenarios=self.config.scenarios,
+            custom_scenarios=list(self.config.custom_scenarios),
         )
 
 

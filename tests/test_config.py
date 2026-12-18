@@ -36,6 +36,7 @@ def test_mapping_key_order_matches_old_save():
         "port",
         "baud",
         "scenarios",
+        "custom_scenarios",
     ]
     assert list(mapping["scenarios"]) == ["motion", "night"]
 

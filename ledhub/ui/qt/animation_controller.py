@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from ...config import UserScenario
 from ...domain import animations
+from ...domain import scenario_player, strips
 from ...voice import nlu
 
 TICK_MS = 100
@@ -19,6 +21,7 @@ class AnimationController(QObject):
 
     changed = Signal(str)
     finished = Signal(str)
+    progress = Signal(int, int, int, int)
 
     def __init__(self, app, parent=None) -> None:
         super().__init__(parent)
@@ -29,6 +32,13 @@ class AnimationController(QObject):
         self._frames = None
         self._kind = ""
         self._target = 0
+        self.last_error = ""
+        self._scenario_slots: list[int] = []
+        self._scenario_dry_run = False
+        self._scenario_elapsed_ms = 0
+        self._scenario_total_ms = 0
+        self._scenario_step_count = 0
+        self._scenario_state: dict[int, tuple[tuple[int, int, int], int, bool]] = {}
 
     @property
     def active(self) -> bool:
@@ -91,12 +101,86 @@ class AnimationController(QObject):
         self._begin("motion", scene.target, "Сценарий движения")
         return True
 
+    def start_scenario(self, scenario: UserScenario, dry_run: bool = False) -> bool:
+        """Запускает пользовательский сценарий; dry_run не шлёт команды."""
+        self.last_error = ""
+        if not scenario.steps:
+            self.last_error = "В сценарии нет шагов"
+            return False
+        slots = getattr(self.app, "slots", None) or []
+        targets: list[int] = []
+
+        def _add(index: int) -> None:
+            if index not in targets:
+                targets.append(index)
+
+        for target in scenario.targets:
+            if target == "all":
+                for index, slot in enumerate(slots, start=1):
+                    if slot.node_online:
+                        _add(index)
+            elif target.startswith("mac:"):
+                mac = target[4:].lower()
+                for index, slot in enumerate(slots, start=1):
+                    if slot.mac.lower() == mac and slot.node_online:
+                        _add(index)
+            elif target.startswith("node:"):
+                parts = target.split(":")
+                if len(parts) != 3:
+                    continue
+                try:
+                    node_id = int(parts[1])
+                    strip_id = int(parts[2])
+                except ValueError:
+                    continue
+                for index, slot in enumerate(slots, start=1):
+                    if (
+                        slot.node == node_id
+                        and slot.strip == strip_id
+                        and slot.node_online
+                    ):
+                        _add(index)
+
+        initial_states = []
+        if targets:
+            initial_states = [self.app.slot_state(index) for index in targets]
+        elif dry_run:
+            initial_states = [strips.StripState()]
+        else:
+            self.last_error = "Нет доступных лент для сценария"
+            return False
+
+        self.cancel()
+        self._scenario_slots = list(targets)
+        self._scenario_dry_run = dry_run
+        self._scenario_elapsed_ms = 0
+        sec = scenario_player.total_duration(scenario)
+        self._scenario_total_ms = 0 if sec is None else int(round(sec * 1000))
+        self._scenario_step_count = len(scenario.steps)
+        self._scenario_state = {
+            index: (state.rgb, state.bright, state.power)
+            for index, state in zip(targets, initial_states)
+        }
+        self._frames = scenario_player.scenario_frames(scenario, initial_states)
+        self._kind = "scenario"
+        self._target = 0
+        self.changed.emit(f"Сценарий: {scenario.name}")
+        self._timer.start()
+        self.progress.emit(1, self._scenario_step_count, 0, self._scenario_total_ms)
+        return True
+
     def cancel(self) -> None:
         if self._timer.isActive():
             self._timer.stop()
         self._frames = None
         self._kind = ""
         self._target = 0
+        self._scenario_slots = []
+        self._scenario_dry_run = False
+        self._scenario_elapsed_ms = 0
+        self._scenario_total_ms = 0
+        self._scenario_step_count = 0
+        self._scenario_state = {}
 
     def _begin(self, kind: str, target: int, message: str) -> None:
         self._kind = kind
@@ -113,6 +197,9 @@ class AnimationController(QObject):
         except StopIteration:
             self._finish()
             return
+        if isinstance(frame, scenario_player.ScenarioFrame):
+            self._tick_scenario(frame)
+            return
         if isinstance(frame, animations.MotionFrame):
             for index, strip_frame in ((1, frame.strip1), (2, frame.strip2)):
                 if self._target in (0, index):
@@ -127,6 +214,34 @@ class AnimationController(QObject):
             self.app.set_brightness(target, frame.bright)
         if frame.power is False:
             self.app.set_power(target, False)
+
+    def _tick_scenario(self, frame: scenario_player.ScenarioFrame) -> None:
+        if not self._scenario_dry_run:
+            for index, strip_frame in zip(self._scenario_slots, frame.frames):
+                self._apply_scenario_frame(index, strip_frame)
+        self._scenario_elapsed_ms += scenario_player.TICK_MS
+        self.progress.emit(
+            frame.step_index + 1,
+            frame.step_count,
+            self._scenario_elapsed_ms,
+            self._scenario_total_ms,
+        )
+
+    def _apply_scenario_frame(self, slot_index: int, frame: animations.Frame) -> None:
+        rgb, bright, power = self._scenario_state.get(slot_index, (None, None, None))
+        if frame.power is True and power is not True:
+            self.app.set_power(slot_index, True)
+            power = True
+        if frame.rgb is not None and frame.rgb != rgb:
+            self.app.set_color(slot_index, frame.rgb)
+            rgb = frame.rgb
+        if frame.bright is not None and frame.bright != bright:
+            self.app.set_brightness(slot_index, frame.bright)
+            bright = frame.bright
+        if frame.power is False and power is not False:
+            self.app.set_power(slot_index, False)
+            power = False
+        self._scenario_state[slot_index] = (rgb, bright, power)
 
     def _finish(self) -> None:
         kind = self._kind

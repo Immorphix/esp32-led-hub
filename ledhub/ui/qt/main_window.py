@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QMainWindow,
     QMenu,
+    QMessageBox,
     QSystemTrayIcon,
     QTabWidget,
 )
@@ -102,9 +103,12 @@ class MainWindow(QMainWindow):
         self.control.mic_toggle_requested.connect(self._toggle_mic)
         self.control.fade_requested.connect(self._start_fade)
         self.control.cycle_requested.connect(self._start_cycle)
-        self.control.animation_stop_requested.connect(self.animations.cancel)
-        self.control.manual_command.connect(self.animations.cancel)
+        self.control.animation_stop_requested.connect(self._stop_animation)
+        self.control.manual_command.connect(self._cancel_animation)
         self.scenarios.test_motion_requested.connect(self._start_motion)
+        self.scenarios.scenario_run_requested.connect(self._start_scenario)
+        self.scenarios.scenario_stop_requested.connect(self._stop_animation)
+        self.animations.progress.connect(self.scenarios.update_progress)
         self.voice.text.connect(self._on_voice_text)
         self.voice.status.connect(self._on_voice_status)
         self.voice.error.connect(self._on_voice_error)
@@ -116,11 +120,11 @@ class MainWindow(QMainWindow):
     def _on_board_event(self, event: BoardEvent) -> None:
         self.app.handle_event(event)
         if event.kind == "button_on":
-            self.animations.cancel()
+            self._cancel_animation()
             self.control.sync_from_app()
             self._append_log("Кнопка платы: подсветка ВКЛ")
         elif event.kind == "button_off":
-            self.animations.cancel()
+            self._cancel_animation()
             self.control.sync_from_app()
             self._append_log("Кнопка платы: подсветка ВЫКЛ")
         elif event.kind == "found":
@@ -173,25 +177,45 @@ class MainWindow(QMainWindow):
         self._last_voice_ts = now
         self.control.set_voice_last(text)
         self._append_log(f"🎤 {'команда' if is_final else 'частичная'}: {text}")
-        self.animations.cancel()
+        self._cancel_animation()
         self.app.apply_voice(command, animation_handler=self.animations.start_action)
         self.control.sync_from_app()
 
     def _start_fade(self, target: int) -> None:
+        self.scenarios.set_scenario_running(False)
         self.animations.start_fade(target, None, 10)
         self.control.sync_from_app()
 
     def _start_cycle(self, target: int) -> None:
+        self.scenarios.set_scenario_running(False)
         self.animations.start_cycle(target)
         self.control.sync_from_app()
 
     def _start_motion(self) -> None:
+        self.scenarios.set_scenario_running(False)
         if not self.animations.start_motion():
             self._append_log("Сценарий движения выключен")
             return
         self.control.sync_from_app()
 
+    def _cancel_animation(self) -> None:
+        self.animations.cancel()
+        self.scenarios.set_scenario_running(False)
+
+    def _stop_animation(self) -> None:
+        self._cancel_animation()
+
+    def _start_scenario(self, scenario, dry_run: bool = False) -> None:
+        if not self.animations.start_scenario(scenario, dry_run=dry_run):
+            message = self.animations.last_error or "Не удалось запустить сценарий"
+            self._append_log(message)
+            self.scenarios.set_error(message)
+            return
+        self.scenarios.set_scenario_running(True)
+
     def _on_animation_finished(self, _kind: str) -> None:
+        if _kind == "scenario":
+            self.scenarios.set_scenario_running(False)
         self.control.sync_from_app()
         self._append_log("Анимация завершена")
 
@@ -204,6 +228,7 @@ class MainWindow(QMainWindow):
             return
         self.devices.update_status(data)
         self.control.refresh_slots()
+        self.scenarios.refresh_slots()
 
     def _poll_status(self) -> None:
         if self.link.connected:
@@ -244,6 +269,16 @@ class MainWindow(QMainWindow):
                 2000,
             )
             return
+        if self.scenarios.has_unsaved_changes():
+            answer = QMessageBox.question(
+                self,
+                "Несохранённые изменения",
+                "Есть несохранённые изменения сценария. Выйти без сохранения?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                event.ignore()
+                return
         self.animations.cancel()
         self.voice.stop()
         self._save_config()
