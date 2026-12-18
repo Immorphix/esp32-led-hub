@@ -79,15 +79,19 @@ esp_err_t rootGet(httpd_req_t* req) {
     if (pos == nullptr) {
         return httpd_resp_send(req, WEB_PAGE_HTML, HTTPD_RESP_USE_STRLEN);
     }
-    esp_err_t err = httpd_resp_send(req, WEB_PAGE_HTML, pos - WEB_PAGE_HTML);
+    esp_err_t err = httpd_resp_send_chunk(req, WEB_PAGE_HTML, pos - WEB_PAGE_HTML);
     if (err != ESP_OK) {
         return err;
     }
-    err = httpd_resp_send(req, g_token, std::strlen(g_token));
+    err = httpd_resp_sendstr_chunk(req, g_token);
     if (err != ESP_OK) {
         return err;
     }
-    return httpd_resp_send(req, pos + std::strlen(TOKEN_PLACEHOLDER), HTTPD_RESP_USE_STRLEN);
+    err = httpd_resp_sendstr_chunk(req, pos + std::strlen(TOKEN_PLACEHOLDER));
+    if (err != ESP_OK) {
+        return err;
+    }
+    return httpd_resp_send_chunk(req, nullptr, 0);
 }
 
 esp_err_t stateGet(httpd_req_t* req) {
@@ -425,7 +429,13 @@ void webSetStatusJson(const char* json) {
     frame.payload = reinterpret_cast<uint8_t*>(g_statusJson);
     frame.len = len;
     frame.final = true;
-    for (int fd = 0; fd < WEB_WS_MAX_FD; ++fd) {
+    int client_fds[WEB_WS_MAX_FD] = {};
+    size_t client_count = WEB_WS_MAX_FD;
+    if (httpd_get_client_list(g_server, &client_count, client_fds) != ESP_OK) {
+        return;
+    }
+    for (size_t i = 0; i < client_count; ++i) {
+        const int fd = client_fds[i];
         if (httpd_ws_get_fd_info(g_server, fd) == HTTPD_WS_CLIENT_WEBSOCKET) {
             httpd_ws_send_frame_async(g_server, fd, &frame);
         }
