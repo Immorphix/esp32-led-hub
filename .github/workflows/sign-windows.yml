@@ -1,0 +1,125 @@
+name: Sign Windows release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Версия релиза (должна совпадать с FW_VERSION, например 2.7.3)"
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  sign-and-build:
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Python dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+
+      - name: Check requested version
+        shell: pwsh
+        run: |
+          $line = Select-String -Path firmware/src/config.h -Pattern '#define\s+FW_VERSION\s+"([^"]+)"' | Select-Object -First 1
+          if (-not $line) { throw "FW_VERSION not found in firmware/src/config.h" }
+          $fw = $line.Matches[0].Groups[1].Value
+          if ($fw -ne "${{ inputs.version }}") {
+            throw "Requested version ${{ inputs.version }} does not match firmware/src/config.h FW_VERSION=$fw"
+          }
+          Write-Host "Version: $fw"
+
+      - name: Build PyInstaller app
+        shell: pwsh
+        run: python -m PyInstaller --noconfirm --clean LED_Hub.spec
+
+      - name: Check PE metadata
+        shell: pwsh
+        run: |
+          $vi = (Get-Item dist/LED_Hub/LED_Hub.exe).VersionInfo
+          if ($vi.ProductName -ne "LED Hub") { throw "Unexpected ProductName: $($vi.ProductName)" }
+          if ($vi.ProductVersion -ne "${{ inputs.version }}") { throw "Unexpected ProductVersion: $($vi.ProductVersion)" }
+          $vi | Select-Object ProductName, ProductVersion, FileVersion, CompanyName, OriginalFilename | Format-List
+
+      - name: Upload unsigned exe for SignPath
+        id: upload-unsigned-artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LED_Hub-unsigned-${{ inputs.version }}
+          path: dist/LED_Hub/LED_Hub.exe
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Submit SignPath signing request
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned-artifact.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1200
+          output-artifact-directory: signed
+          parameters: |
+            version: ${{ toJSON(inputs.version) }}
+
+      - name: Use signed exe and verify signature
+        shell: pwsh
+        run: |
+          $signed = Get-ChildItem -Path signed -Recurse -Filter LED_Hub.exe | Select-Object -First 1
+          if (-not $signed) { throw "Signed LED_Hub.exe was not found in the SignPath output" }
+          Copy-Item -Force $signed.FullName dist/LED_Hub/LED_Hub.exe
+          $sig = Get-AuthenticodeSignature dist/LED_Hub/LED_Hub.exe
+          if ($sig.Status -ne "Valid") { throw "Authenticode signature is not valid: $($sig.Status) $($sig.StatusMessage)" }
+          $sig | Select-Object Status, @{n="Subject";e={$_.SignerCertificate.Subject}}, @{n="Thumbprint";e={$_.SignerCertificate.Thumbprint}} | Format-List
+
+      - name: Build firmware
+        shell: pwsh
+        run: |
+          python -m pip install platformio
+          Push-Location firmware
+          try {
+            pio run -e gateway -e node
+          } finally {
+            Pop-Location
+          }
+
+      - name: Download Vosk model for release archive
+        shell: pwsh
+        run: |
+          $models = Join-Path $env:LOCALAPPDATA "LEDHub\models"
+          New-Item -ItemType Directory -Force -Path $models | Out-Null
+          $zip = Join-Path $env:TEMP "vosk-model-small-ru-0.22.zip"
+          $url = "https://github.com/Immorphix/esp32-led-hub/releases/latest/download/vosk-model-small-ru-0.22.zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $models -Force
+
+      - name: Build and verify release assets
+        shell: pwsh
+        run: |
+          python tools/make_release.py --version "${{ inputs.version }}" --out-dir release
+          python tools/verify_release.py --manifest release/release_manifest.json
+
+      - name: Upload signed release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: ledhub-${{ inputs.version }}-signed
+          path: release/*
+          if-no-files-found: error
+          retention-days: 14

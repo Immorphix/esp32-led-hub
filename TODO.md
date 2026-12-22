@@ -108,4 +108,4 @@
 - [x] **Битый JSON конфига → молча defaults без `.bak`** — повреждение при записи необратимо стирает настройки; атомарная запись + резервная копия (`ledhub/config.py`, `tests/test_custom_scenarios_config.py:858-863`)
 - [ ] **`STRIP_COUNT=4` при 2 реально проверенных лентах** — путь для 3–4 лент покрыт только тестами (`node 1 3 on`); нужен стенд с 4 BLE-лентами для живой проверки (`firmware/src/config.h`, `tests/test_qt_animations.py:143`)
 - [x] **PMK для ESP-NOW опционален** — при отсутствии/ошибке ключа теперь выводится `[ESPNOW] WARNING: encryption disabled (no valid key)`, ключ обнуляется при ошибке `esp_now_set_pmk` (`firmware/src/net/espnow_link.cpp`)
-- [ ] (Принятый риск) exe без code-signing → SmartScreen; задокументировано в `README_START.txt:15-17` — добавить подпись при выпуске
+- [ ] (Принятый риск) exe без code-signing → SmartScreen; подготовлены `LED_Hub.spec` с PE-метаданными, `.github/workflows/sign-windows.yml`, `packaging/signpath-artifact-config.xml`, `CODE_SIGNING_POLICY.md`, `LICENSE` (MIT), `docs/SIGNING.md`; осталось одобрение SignPath Foundation и секреты/переменные GitHub

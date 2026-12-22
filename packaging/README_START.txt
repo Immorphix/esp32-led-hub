@@ -13,8 +13,8 @@ LED Hub — запуск на Windows
    _internal: приложение работает только вместе с ним.
 
 4. Windows SmartScreen может показать предупреждение «Система Windows
-   защитила ваш ПК». Это нормально: файл не имеет цифровой подписи.
-   Нажмите «Подробнее», затем «Выполнить в любом случае».
+   защитила ваш ПК», пока Windows не доверяет издателю. Нажмите
+   «Подробнее», затем «Выполнить в любом случае».
 
 5. Приложение само найдёт COM-порт и скорость шлюза. Внизу окна появится
    надпись «подключено», а ленты подсветки подхватятся во вкладках
@@ -36,3 +36,9 @@ LED Hub — запуск на Windows
 9. Ссылки: описание голосовых моделей и альтернатив — docs/SPEECH_MODELS.md
    в репозитории проекта; страница моделей Vosk —
    https://alphacephei.com/vosk/models
+
+Code signing policy
+-------------------
+Free code signing provided by SignPath.io, certificate by SignPath Foundation.
+Team roles and privacy policy:
+https://github.com/Immorphix/esp32-led-hub/blob/main/CODE_SIGNING_POLICY.md

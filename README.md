@@ -57,7 +57,17 @@ python -m esptool --chip esp32s3 --port <COM-порт> --baud 115200 --before de
 
 - Полное руководство: архитектура, протокол USB/ESP-NOW, веб-мастер, OTA, прошивка через PlatformIO, запуск из исходников, тесты (696), сборка exe и релиза — [docs/DEVELOPER.md](docs/DEVELOPER.md).
 - Голосовые модели и альтернативы — [docs/SPEECH_MODELS.md](docs/SPEECH_MODELS.md).
+- Подпись Windows-релиза через SignPath Foundation — [docs/SIGNING.md](docs/SIGNING.md).
 - Быстрый запуск из исходников: Python 3.12 → `python -m pip install -r requirements-dev.txt` → `python -m ledhub`; тесты: `python -m pytest -q`; релиз: `build_exe.bat` → `python tools/make_release.py --version 2.7.2` → `python tools/verify_release.py --manifest ...`.
+
+## Code signing policy
+
+Free code signing provided by SignPath.io, certificate by SignPath Foundation.
+
+- Committers and reviewers: [Immorphix](https://github.com/Immorphix) (repository owner)
+- Approvers: [Immorphix](https://github.com/Immorphix) (repository owner)
+
+Подробности и privacy policy: [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md). Исходный код распространяется по лицензии MIT ([LICENSE](LICENSE)).
 
 ## Ограничения
 
