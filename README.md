@@ -5,7 +5,7 @@
 
 ## Скачать и запустить (Windows, без программирования)
 
-1. Откройте [GitHub Releases](https://github.com/Immorphix/esp32-led-hub/releases/latest) и скачайте **`ledhub-2.7.1-windows-x64.zip`**.
+1. Откройте [GitHub Releases](https://github.com/Immorphix/esp32-led-hub/releases/latest) и скачайте **`ledhub-2.7.2-windows-x64.zip`**.
 2. Распакуйте архив в любую папку (например, `C:\LEDHub`) и запустите **`LED_Hub\LED_Hub.exe`**. Python и установка зависимостей не нужны. Папку `_internal` рядом с exe не удаляйте и не отделяйте от `LED_Hub.exe`.
    - Windows SmartScreen может спросить подтверждение (файл без цифровой подписи): «Подробнее» → «Выполнить в любом случае». SHA-256 архивов указаны в описании релиза.
 3. Подключите шлюз (плату ESP32-S3 gateway) к компьютеру по USB-кабелю с передачей данных. Приложение **само найдёт COM-порт и скорость** — внизу окна появится «подключено». Настраивать COM-порт и скорость вручную обычно не нужно.
@@ -42,7 +42,7 @@
 
 ## Прошивка плат (один раз)
 
-Нужна только если платы ещё не прошиты. В [GitHub Releases](https://github.com/Immorphix/esp32-led-hub/releases/latest) лежат `ledhub-2.7.1-gateway.zip` (шлюз) и `ledhub-2.7.1-node.zip` (узлы). Внутри есть объединённый образ **`firmware.factory.bin`** — прошивается одной командой по адресу `0x0` (нужен Python 3.12 и `pip install esptool`; инструкция также лежит в `README_FLASH.txt` внутри архива):
+Нужна только если платы ещё не прошиты. В [GitHub Releases](https://github.com/Immorphix/esp32-led-hub/releases/latest) лежат `ledhub-2.7.2-gateway.zip` (шлюз) и `ledhub-2.7.2-node.zip` (узлы). Внутри есть объединённый образ **`firmware.factory.bin`** — прошивается одной командой по адресу `0x0` (нужен Python 3.12 и `pip install esptool`; инструкция также лежит в `README_FLASH.txt` внутри архива):
 
 ```powershell
 python -m esptool --chip esp32s3 --port <COM-порт> --baud 115200 --before default-reset --after hard-reset write-flash 0x0 firmware.factory.bin
@@ -57,7 +57,7 @@ python -m esptool --chip esp32s3 --port <COM-порт> --baud 115200 --before de
 
 - Полное руководство: архитектура, протокол USB/ESP-NOW, веб-мастер, OTA, прошивка через PlatformIO, запуск из исходников, тесты (696), сборка exe и релиза — [docs/DEVELOPER.md](docs/DEVELOPER.md).
 - Голосовые модели и альтернативы — [docs/SPEECH_MODELS.md](docs/SPEECH_MODELS.md).
-- Быстрый запуск из исходников: Python 3.12 → `python -m pip install -r requirements-dev.txt` → `python -m ledhub`; тесты: `python -m pytest -q`; релиз: `build_exe.bat` → `python tools/make_release.py --version 2.7.1` → `python tools/verify_release.py --manifest ...`.
+- Быстрый запуск из исходников: Python 3.12 → `python -m pip install -r requirements-dev.txt` → `python -m ledhub`; тесты: `python -m pytest -q`; релиз: `build_exe.bat` → `python tools/make_release.py --version 2.7.2` → `python tools/verify_release.py --manifest ...`.
 
 ## Ограничения
 

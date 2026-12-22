@@ -2,7 +2,7 @@
 
 > Пользовательская инструкция «скачал → запустил» — в [README.md](../README.md).
 > Голосовые модели, ссылки на Vosk и альтернативы — в [docs/SPEECH_MODELS.md](SPEECH_MODELS.md).
-> Версия main: 2.7.1.
+> Версия main: 2.7.2.
 
 Управление BLE-лентами LEDnetWF через ESP32-S3: шлюз + узлы по ESP-NOW,
 веб-мастер на шлюзе и настольное приложение на PySide6.
@@ -15,11 +15,11 @@
 - **Приложение** — `python -m ledhub` (PySide6) или готовый
   `dist\LED_Hub\LED_Hub.exe`; работает по USB без сети.
 
-Последний релиз — **2.7.1** (PROTO 4, до 4 BLE-лент на узел, WebSocket, OTA узлов, шифрование ESP-NOW, выбор реальных лент для встроенных Night/PIR).
-В `main` сейчас **2.7.1**.
+Последний релиз — **2.7.2** (PROTO 4, security-аудит: OTA SHA-256, фильтр ESP-NOW, токен в заголовке, шифрование Wi-Fi пароля в NVS, атомарный конфиг).
+В `main` сейчас **2.7.2**.
 
 Что нового — в
-[GitHub Releases](https://github.com/Immorphix/esp32-led-hub/releases/tag/v2.7.1).
+[GitHub Releases](https://github.com/Immorphix/esp32-led-hub/releases/tag/v2.7.2).
 
 ## Что умеет
 
@@ -103,7 +103,7 @@
 .\build_exe.bat
 ```
 
-Скрипт ставит `requirements-dev.txt`, собирает `dist\LED_Hub\LED_Hub.exe` (onedir, PySide6 + Vosk runtime) по `LED_Hub.spec`. Модель Vosk в `dist` не копируется — приложение скачивает её в `%LOCALAPPDATA%\LEDHub\models` по кнопке микрофона (или берите `LEDHUB_VOSK_MODEL`). Готовый архив для пользователя без модели собирается `python tools\make_release.py --version 2.7.1`, проверяется `python tools\verify_release.py --manifest ...`; модель выкладывается отдельным ассетом `vosk-model-small-ru-0.22.zip`.
+Скрипт ставит `requirements-dev.txt`, собирает `dist\LED_Hub\LED_Hub.exe` (onedir, PySide6 + Vosk runtime) по `LED_Hub.spec`. Модель Vosk в `dist` не копируется — приложение скачивает её в `%LOCALAPPDATA%\LEDHub\models` по кнопке микрофона (или берите `LEDHUB_VOSK_MODEL`). Готовый архив для пользователя без модели собирается `python tools\make_release.py --version 2.7.2`, проверяется `python tools\verify_release.py --manifest ...`; модель выкладывается отдельным ассетом `vosk-model-small-ru-0.22.zip`.
 
 ## Быстрый старт: прошивка
 
@@ -316,7 +316,7 @@ curl.exe -X POST -H "X-LEDHub-Token: <WEB_TOKEN>" `
 
 После значительных изменений Qwen4 оценивает, нужен ли новый GitHub Release: смотрит, есть ли пользовательские изменения или важные исправления, прошли ли тесты и сборки, и предлагает «выпускать / не выпускать». Релиз — это оформленная версия для пользователей, а не каждый коммит; если версия в main выше последнего релиза, причина должна быть понятна. При выпуске готовятся тег, ассеты через `make_release.py`, проверка `verify_release.py` и GitHub Release с описанием.
 
-- `tools/make_release.py --version 2.7.1 [--out-dir ...]`: собирает 4 ассета — `ledhub-<ver>-windows-x64.zip` (LED_Hub.exe + `_internal` + README_START/THIRD_PARTY_NOTICES, БЕЗ `led_hub_config.json` и без Vosk-модели), `vosk-model-small-ru-0.22.zip` (из `%LOCALAPPDATA%\LEDHub\models`), `ledhub-<ver>-gateway.zip` и `-node.zip` (плоско: bootloader/boot_app0/partitions/firmware/firmware.factory.bin/README_FLASH), плюс `release_manifest.json`.
+- `tools/make_release.py --version 2.7.2 [--out-dir ...]`: собирает 4 ассета — `ledhub-<ver>-windows-x64.zip` (LED_Hub.exe + `_internal` + README_START/THIRD_PARTY_NOTICES, БЕЗ `led_hub_config.json` и без Vosk-модели), `vosk-model-small-ru-0.22.zip` (из `%LOCALAPPDATA%\LEDHub\models`), `ledhub-<ver>-gateway.zip` и `-node.zip` (плоско: bootloader/boot_app0/partitions/firmware/firmware.factory.bin/README_FLASH), плюс `release_manifest.json`.
 - `tools/verify_release.py --manifest <...> [--no-smoke]`: проверяет размеры/SHA-256/zip-структуру/отсутствие конфига/модели в app-zip и запускает `LED_Hub.exe --smoke` из распакованного архива.
 - `packaging/README_START.txt`, `README_FLASH.txt`, `THIRD_PARTY_NOTICES.txt` — тексты внутри архивов.
 - Прошивка: `firmware.factory.bin` одним файлом по 0x0; `boot_app0.bin` по 0xF000 (не 0xe000).
