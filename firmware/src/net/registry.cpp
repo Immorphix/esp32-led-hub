@@ -169,9 +169,9 @@ bool NodeRegistry::handle(const Frame& frame, const uint8_t mac[6], int8_t rssi)
             if (!isMaster_) {
                 return true;  // Status адресован мастеру
             }
-            NodeInfo* node = upsert(mac);
+            NodeInfo* node = byMac(mac);
             if (node == nullptr) {
-                return true;
+                return true;  // статус только от уже известного узла (после HelloAck)
             }
             // id из кадра, но не перетираем уже занятый чужим узлом id.
             if (frame.node >= 1 && frame.node <= ESPNOW_MAX_NODES) {

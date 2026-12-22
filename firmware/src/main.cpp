@@ -5,6 +5,8 @@
 #include <esp_wifi.h>
 #include <esp_err.h>
 #include <esp_random.h>
+#include <esp_mac.h>
+#include <psa/crypto.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 
@@ -108,6 +110,146 @@ void generateWebToken() {
     g_webToken[16] = '\0';
 }
 
+namespace {
+constexpr size_t kWifiPassMax = 64;
+constexpr size_t kWifiEncMax = 1 + 16 + kWifiPassMax + 16;
+
+int hexVal(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+bool sha256Three(const uint8_t* a, size_t alen, const uint8_t* b, size_t blen,
+                 const uint8_t* c, size_t clen, uint8_t out[32]) {
+    psa_hash_operation_t op = PSA_HASH_OPERATION_INIT;
+    if (psa_hash_setup(&op, PSA_ALG_SHA_256) != PSA_SUCCESS) {
+        return false;
+    }
+    bool ok = (alen == 0 || psa_hash_update(&op, a, alen) == PSA_SUCCESS) &&
+              (blen == 0 || psa_hash_update(&op, b, blen) == PSA_SUCCESS) &&
+              (clen == 0 || psa_hash_update(&op, c, clen) == PSA_SUCCESS);
+    size_t outLen = 0;
+    if (ok) {
+        ok = psa_hash_finish(&op, out, 32, &outLen) == PSA_SUCCESS && outLen == 32;
+    } else {
+        psa_hash_abort(&op);
+    }
+    return ok;
+}
+
+bool wifiPassKey(uint8_t key[32]) {
+    uint8_t mac[6] = {};
+    if (esp_read_mac(mac, ESP_MAC_WIFI_STA) != ESP_OK) {
+        return false;
+    }
+    static const char salt[] = "ledhub-wifi-pass-v1";
+    uint8_t input[sizeof(mac) + sizeof(salt) - 1];
+    std::memcpy(input, mac, sizeof(mac));
+    std::memcpy(input + sizeof(mac), salt, sizeof(salt) - 1);
+    if (psa_crypto_init() != PSA_SUCCESS) {
+        return false;
+    }
+    size_t outLen = 0;
+    return psa_hash_compute(PSA_ALG_SHA_256, input, sizeof(input), key, 32,
+                            &outLen) == PSA_SUCCESS &&
+           outLen == 32;
+}
+
+bool wifiPassXor(const uint8_t key[32], const uint8_t nonce[16],
+                 const uint8_t* in, size_t len, uint8_t* out) {
+    size_t offset = 0;
+    uint32_t counter = 0;
+    while (offset < len) {
+        uint8_t ctr[4] = {
+            static_cast<uint8_t>(counter >> 24),
+            static_cast<uint8_t>(counter >> 16),
+            static_cast<uint8_t>(counter >> 8),
+            static_cast<uint8_t>(counter),
+        };
+        uint8_t block[32] = {};
+        if (!sha256Three(key, 32, nonce, 16, ctr, sizeof(ctr), block)) {
+            return false;
+        }
+        const size_t chunk =
+            (len - offset) < sizeof(block) ? (len - offset) : sizeof(block);
+        for (size_t i = 0; i < chunk; ++i) {
+            out[offset + i] = static_cast<uint8_t>(in[offset + i] ^ block[i]);
+        }
+        offset += chunk;
+        ++counter;
+    }
+    return true;
+}
+
+String encryptWifiPass(const char* plain) {
+    if (plain == nullptr || plain[0] == '\0') return String();
+    const size_t len = std::strlen(plain);
+    if (len > kWifiPassMax) return String();
+    uint8_t key[32] = {};
+    if (!wifiPassKey(key)) return String();
+    uint8_t nonce[16] = {};
+    esp_fill_random(nonce, sizeof(nonce));
+    uint8_t cipher[kWifiPassMax] = {};
+    if (!wifiPassXor(key, nonce, reinterpret_cast<const uint8_t*>(plain), len,
+                     cipher)) {
+        return String();
+    }
+    uint8_t tag[32] = {};
+    if (!sha256Three(key, 32, nonce, 16, cipher, len, tag)) {
+        return String();
+    }
+    uint8_t blob[kWifiEncMax] = {};
+    blob[0] = 1;
+    std::memcpy(blob + 1, nonce, sizeof(nonce));
+    std::memcpy(blob + 1 + sizeof(nonce), cipher, len);
+    std::memcpy(blob + 1 + sizeof(nonce) + len, tag, 16);
+    const size_t total = 1 + sizeof(nonce) + len + 16;
+    String result;
+    result.reserve(total * 2);
+    static const char hex[] = "0123456789abcdef";
+    for (size_t i = 0; i < total; ++i) {
+        result += hex[blob[i] >> 4];
+        result += hex[blob[i] & 0x0F];
+    }
+    return result;
+}
+
+bool decryptWifiPass(const String& encoded, char* out, size_t cap) {
+    if (out == nullptr || cap == 0 || encoded.length() % 2 != 0) return false;
+    const size_t total = encoded.length() / 2;
+    if (total < 1 + 16 + 16 || total > kWifiEncMax) return false;
+    uint8_t blob[kWifiEncMax] = {};
+    for (size_t i = 0; i < total; ++i) {
+        const int hi = hexVal(encoded[i * 2]);
+        const int lo = hexVal(encoded[i * 2 + 1]);
+        if (hi < 0 || lo < 0) return false;
+        blob[i] = static_cast<uint8_t>((hi << 4) | lo);
+    }
+    if (blob[0] != 1) return false;
+    const size_t len = total - 1 - 16 - 16;
+    if (len >= cap) return false;
+    uint8_t key[32] = {};
+    if (!wifiPassKey(key)) return false;
+    const uint8_t* nonce = blob + 1;
+    const uint8_t* cipher = blob + 1 + 16;
+    const uint8_t* tag = cipher + len;
+    uint8_t expected[32] = {};
+    if (!sha256Three(key, 32, nonce, 16, cipher, len, expected)) return false;
+    volatile unsigned char diff = 0;
+    for (size_t i = 0; i < 16; ++i) {
+        diff |= static_cast<unsigned char>(expected[i] ^ tag[i]);
+    }
+    if (diff != 0) return false;
+    if (!wifiPassXor(key, nonce, cipher, len, reinterpret_cast<uint8_t*>(out))) {
+        return false;
+    }
+    out[len] = '\0';
+    return true;
+}
+}  // namespace
+
 void loadWebSecrets() {
     String savedAp = g_prefs.getString("ap_pass", "");
     savedAp.toCharArray(g_apPass, sizeof(g_apPass));
@@ -149,6 +291,10 @@ uint32_t g_otaWritten = 0;
 uint32_t g_otaRebootMs = 0;
 bool g_otaEndAcked = false;
 uint16_t g_otaEndSeq = 0;
+uint32_t g_otaExpectedSize = 0;
+uint8_t g_otaExpectedHash[32] = {};
+psa_hash_operation_t g_otaHash = PSA_HASH_OPERATION_INIT;
+bool g_otaHashReady = false;
 #endif
 
 // ---------- общие помощники ----------
@@ -339,6 +485,10 @@ void abortNodeOta() {
     if (g_otaActive && g_otaHandle != 0) {
         esp_ota_abort(g_otaHandle);
     }
+    if (g_otaHashReady) {
+        psa_hash_abort(&g_otaHash);
+        g_otaHashReady = false;
+    }
     g_otaActive = false;
     g_otaHandle = 0;
     g_otaPartition = nullptr;
@@ -347,6 +497,8 @@ void abortNodeOta() {
     g_otaRebootMs = 0;
     g_otaEndAcked = false;
     g_otaEndSeq = 0;
+    g_otaExpectedSize = 0;
+    std::memset(g_otaExpectedHash, 0, sizeof(g_otaExpectedHash));
 }
 
 void handleNodeOta(const Frame& frame, const uint8_t mac[6]) {
@@ -356,12 +508,13 @@ void handleNodeOta(const Frame& frame, const uint8_t mac[6]) {
     switch (frame.type) {
         case MsgType::OtaBegin: {
             abortNodeOta();
-            if (frame.len < 4) {
+            if (frame.len < sizeof(OtaBeginPayload)) {
                 sendOtaAck(mac, frame.seq, 2);
                 return;
             }
-            uint32_t size = 0;
-            std::memcpy(&size, frame.payload, 4);
+            OtaBeginPayload begin;
+            std::memcpy(&begin, frame.payload, sizeof(begin));
+            const uint32_t size = begin.size;
             if (size == 0) {
                 sendOtaAck(mac, frame.seq, 2);
                 return;
@@ -377,6 +530,17 @@ void handleNodeOta(const Frame& frame, const uint8_t mac[6]) {
                 sendOtaAck(mac, frame.seq, 4);
                 return;
             }
+            if (psa_crypto_init() != PSA_SUCCESS ||
+                psa_hash_setup(&g_otaHash, PSA_ALG_SHA_256) != PSA_SUCCESS) {
+                esp_ota_abort(g_otaHandle);
+                g_otaHandle = 0;
+                g_otaPartition = nullptr;
+                sendOtaAck(mac, frame.seq, 5);
+                return;
+            }
+            g_otaExpectedSize = size;
+            std::memcpy(g_otaExpectedHash, begin.sha256, sizeof(g_otaExpectedHash));
+            g_otaHashReady = true;
             g_otaActive = true;
             g_otaNextSeq = static_cast<uint16_t>(frame.seq + 1);
             g_otaWritten = 0;
@@ -408,6 +572,12 @@ void handleNodeOta(const Frame& frame, const uint8_t mac[6]) {
                 sendOtaAck(mac, frame.seq, 5);
                 return;
             }
+            if (g_otaHashReady &&
+                psa_hash_update(&g_otaHash, frame.payload, frame.len) != PSA_SUCCESS) {
+                abortNodeOta();
+                sendOtaAck(mac, frame.seq, 5);
+                return;
+            }
             g_otaWritten += frame.len;
             ++g_otaNextSeq;
             sendOtaAck(mac, frame.seq, 0);
@@ -421,6 +591,22 @@ void handleNodeOta(const Frame& frame, const uint8_t mac[6]) {
                     return;
                 }
                 sendOtaAck(mac, frame.seq, 1);
+                return;
+            }
+            if (!g_otaHashReady || g_otaWritten != g_otaExpectedSize) {
+                abortNodeOta();
+                sendOtaAck(mac, frame.seq, 6);
+                return;
+            }
+            uint8_t digest[32] = {};
+            size_t digestLen = 0;
+            const psa_status_t hashStatus =
+                psa_hash_finish(&g_otaHash, digest, sizeof(digest), &digestLen);
+            g_otaHashReady = false;
+            if (hashStatus != PSA_SUCCESS || digestLen != sizeof(digest) ||
+                std::memcmp(digest, g_otaExpectedHash, sizeof(digest)) != 0) {
+                abortNodeOta();
+                sendOtaAck(mac, frame.seq, 6);
                 return;
             }
             esp_err_t err = esp_ota_end(g_otaHandle);
@@ -764,17 +950,58 @@ bool startGatewayOta(uint8_t nodeId) {
     g_otaSeq = 0;
     g_otaRetries = 0;
     g_otaLogAt = 131072;
+    uint8_t digest[32] = {};
+    if (psa_crypto_init() != PSA_SUCCESS) {
+        g_otaFile.close();
+        Serial.println("[OTA] hash init failed");
+        return false;
+    }
+    psa_hash_operation_t hash = PSA_HASH_OPERATION_INIT;
+    if (psa_hash_setup(&hash, PSA_ALG_SHA_256) != PSA_SUCCESS) {
+        g_otaFile.close();
+        Serial.println("[OTA] hash setup failed");
+        return false;
+    }
+    uint8_t hashBuf[256];
+    while (g_otaFile.available() > 0) {
+        const size_t n = g_otaFile.read(hashBuf, sizeof(hashBuf));
+        if (n == 0) {
+            break;
+        }
+        if (psa_hash_update(&hash, hashBuf, n) != PSA_SUCCESS) {
+            psa_hash_abort(&hash);
+            g_otaFile.close();
+            Serial.println("[OTA] hash update failed");
+            return false;
+        }
+    }
+    size_t digestLen = 0;
+    if (psa_hash_finish(&hash, digest, sizeof(digest), &digestLen) != PSA_SUCCESS ||
+        digestLen != sizeof(digest) ||
+        !g_otaFile.seek(0)) {
+        g_otaFile.close();
+        Serial.println("[OTA] hash finish failed");
+        return false;
+    }
     g_otaActive = true;
     g_otaWaitAck = false;
     Frame begin;
     begin.type = MsgType::OtaBegin;
     begin.node = nodeId;
     begin.seq = 0;
-    begin.len = 4;
-    std::memcpy(begin.payload, &size, 4);
+    begin.len = sizeof(OtaBeginPayload);
+    OtaBeginPayload payload;
+    payload.size = size;
+    std::memcpy(payload.sha256, digest, sizeof(payload.sha256));
+    std::memcpy(begin.payload, &payload, sizeof(payload));
     sendOtaFrameToNode(begin);
     Serial.printf("[OTA] start node %u size %lu\n", static_cast<unsigned>(nodeId),
                   static_cast<unsigned long>(size));
+    Serial.print("[OTA] sha256=");
+    for (size_t i = 0; i < sizeof(digest); ++i) {
+        Serial.printf("%02x", digest[i]);
+    }
+    Serial.println();
     return true;
 }
 
@@ -999,19 +1226,27 @@ void handleGatewaySerial(const SerialCommand& cmd) {
             Serial.printf("[WIFI] ssid saved: %s\n", g_wifiSsid);
             startSta();
             break;
-        case SerialKind::WifiPass:
+        case SerialKind::WifiPass: {
             std::strncpy(g_wifiPass, cmd.pass, sizeof(g_wifiPass) - 1);
             g_wifiPass[sizeof(g_wifiPass) - 1] = '\0';
-            g_prefs.putString("wifi_pass", g_wifiPass);
-            Serial.println("[WIFI] pass saved");
+            const String encrypted = encryptWifiPass(g_wifiPass);
+            if (encrypted.length() > 0) {
+                g_prefs.putString("wifi_pass_enc", encrypted);
+                g_prefs.remove("wifi_pass");
+                Serial.println("[WIFI] pass saved");
+            } else {
+                Serial.println("[WIFI] pass encryption failed");
+            }
             startSta();
             break;
+        }
         case SerialKind::WifiOff:
             stopSta();
             g_wifiSsid[0] = '\0';
             g_wifiPass[0] = '\0';
             g_prefs.remove("wifi_ssid");
             g_prefs.remove("wifi_pass");
+            g_prefs.remove("wifi_pass_enc");
             Serial.printf("[WIFI] off ap=%s ch=%u\n",
                           WiFi.softAPIP().toString().c_str(),
                           static_cast<unsigned>(WiFi.channel()));
@@ -1142,6 +1377,15 @@ void onButtonLong() {
 }
 
 void handleFrame(const Frame& frame, const uint8_t mac[6], int8_t rssi) {
+#ifdef ROLE_NODE
+    if (g_haveMaster) {
+        if (std::memcmp(mac, g_masterMacCopy, 6) != 0) {
+            return;
+        }
+    } else if (frame.type != MsgType::Hello) {
+        return;
+    }
+#endif
     if (g_registry.handle(frame, mac, rssi)) {
 #ifdef ROLE_NODE
         if (frame.type == MsgType::Hello) {
@@ -1195,6 +1439,9 @@ void handleFrame(const Frame& frame, const uint8_t mac[6], int8_t rssi) {
         return;
     }
     if (frame.type == MsgType::BleDevice) {
+        if (g_registry.byMac(mac) == nullptr) {
+            return;
+        }
         if (frame.len >= sizeof(BleDevicePayload)) {
             BleDevicePayload payload;
             memcpy(&payload, frame.payload, sizeof(payload));
@@ -1375,12 +1622,6 @@ void setup() {
     if (!isValidEspNowKey(g_espNowKey)) {
         g_espNowKey[0] = '\0';
     }
-#ifdef ROLE_GATEWAY
-    String savedSsid = g_prefs.getString("wifi_ssid", "");
-    String savedPass = g_prefs.getString("wifi_pass", "");
-    savedSsid.toCharArray(g_wifiSsid, sizeof(g_wifiSsid));
-    savedPass.toCharArray(g_wifiPass, sizeof(g_wifiPass));
-#endif
     pinMode(BUTTON_PIN, INPUT_PULLUP);
     uint32_t baud = g_prefs.getUInt("baud", DEFAULT_BAUD);
     if (digitalRead(BUTTON_PIN) == LOW) {
@@ -1391,6 +1632,30 @@ void setup() {
     Serial.begin(baud);
     g_baud = baud;
     delay(50);
+#ifdef ROLE_GATEWAY
+    String savedSsid = g_prefs.getString("wifi_ssid", "");
+    savedSsid.toCharArray(g_wifiSsid, sizeof(g_wifiSsid));
+    String savedEnc = g_prefs.getString("wifi_pass_enc", "");
+    if (savedEnc.length() > 0) {
+        if (!decryptWifiPass(savedEnc, g_wifiPass, sizeof(g_wifiPass))) {
+            g_wifiPass[0] = '\0';
+            Serial.println("[WIFI] saved password decrypt failed");
+        }
+    } else {
+        String savedPass = g_prefs.getString("wifi_pass", "");
+        if (savedPass.length() > 0) {
+            savedPass.toCharArray(g_wifiPass, sizeof(g_wifiPass));
+            String encrypted = encryptWifiPass(g_wifiPass);
+            if (encrypted.length() > 0) {
+                g_prefs.putString("wifi_pass_enc", encrypted);
+                g_prefs.remove("wifi_pass");
+                Serial.println("[WIFI] password migrated to encrypted NVS");
+            } else {
+                Serial.println("[WIFI] password encryption failed");
+            }
+        }
+    }
+#endif
 #ifdef ROLE_GATEWAY
     loadWebSecrets();
 #endif

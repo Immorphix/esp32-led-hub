@@ -91,7 +91,7 @@
 
 ## Тесты и инфра
 
-- [x] `pytest`: 693 passed (включая offscreen Qt, fake Vosk backend, вкладку устройств, сценарии и выбор лент Night/PIR)
+- [x] `pytest`: 696 passed (включая offscreen Qt, fake Vosk backend, вкладку устройств, сценарии и выбор лент Night/PIR)
 - [x] `tools/provision.py` (CH343 reset, nodeid, nodes)
 - [x] `tools/set_wifi.py` (скрытый ввод пароля)
 - [x] README, HANDOFF, RELEASE_NOTES v2.0.0 / v2.1.0
@@ -100,11 +100,11 @@
 
 ## Исправить в следующих версиях (аудит 22.12.2026)
 
-- [ ] **OTA без подписи образов** — узел/шлюз принимают любой валидный по формату образ (проверка только master-MAC + CRC + `esp_ota_end`); добавить подпись/хеш образа и проверку на узле (`firmware/src/main.cpp:352-451`, `:720-849`)
-- [ ] **ESP-NOW: broadcast без шифрования и нет фильтра src MAC** — broadcast-кадры открыты всегда, `onRecv` декодирует кадры от любого передатчика; включить шифрование/фильтр (`firmware/src/net/espnow_link.cpp:120-122`, `:60-68`)
+- [x] **OTA без подписи образов** — узел/шлюз принимают любой валидный по формату образ; добавлены SHA-256 образа в `OtaBegin`, проверка размера и хеша на узле (только принятые `OtaData`), ACK статус 6 при ошибке (`firmware/src/main.cpp`, `firmware/src/proto/frame.h`)
+- [x] **ESP-NOW: broadcast без шифрования и нет фильтра src MAC** — добавлен фильтр источника: узел принимает только известный MAC мастера (до знакомства — только `Hello`), шлюз игнорирует `Status`/`BleDevice` от неизвестных MAC; broadcast `Hello` остаётся открытым по ограничению ESP-NOW (`firmware/src/main.cpp`, `firmware/src/net/registry.cpp`, `firmware/src/net/espnow_link.cpp`)
 - [x] **Веб-токен** — неконстантный `strcmp`, токен в URL query (утечка через логи/историю/Referer), `/api/state` без токена; перейти на constant-time сравнение, заголовок/сессию и закрыть state (`firmware/src/web/web_server.cpp:73`, `:127`, `:352`)
-- [ ] **Wi-Fi пароль открытым текстом в NVS** — дамп флеша раскрывает пароль; шифровать или не хранить в plaintext (`firmware/src/main.cpp:1005`, `:1380`)
+- [x] **Wi-Fi пароль открытым текстом в NVS** — пароль хранится зашифрованным (`wifi_pass_enc`: SHA-256-CTR + тег, ключ из MAC платы), старый `wifi_pass` мигрирует при старте; защита от простого дампа NVS, не полноценное flash/NVS-шифрование (`firmware/src/main.cpp`)
 - [x] **Битый JSON конфига → молча defaults без `.bak`** — повреждение при записи необратимо стирает настройки; атомарная запись + резервная копия (`ledhub/config.py`, `tests/test_custom_scenarios_config.py:858-863`)
-- [ ] **`STRIP_COUNT=4` при 2 реально проверенных лентах** — путь для 3–4 лент покрыт только тестами (`node 1 3 on`); проверить на живом железе (`firmware/src/config.h`, `tests/test_qt_animations.py:143`)
-- [ ] **PMK для ESP-NOW опционален** — без ключа/при ошибке парсинга линк молча работает без шифрования; сделать обязательным или явно сообщать (`firmware/src/net/espnow_link.cpp:80-87`)
+- [ ] **`STRIP_COUNT=4` при 2 реально проверенных лентах** — путь для 3–4 лент покрыт только тестами (`node 1 3 on`); нужен стенд с 4 BLE-лентами для живой проверки (`firmware/src/config.h`, `tests/test_qt_animations.py:143`)
+- [x] **PMK для ESP-NOW опционален** — при отсутствии/ошибке ключа теперь выводится `[ESPNOW] WARNING: encryption disabled (no valid key)`, ключ обнуляется при ошибке `esp_now_set_pmk` (`firmware/src/net/espnow_link.cpp`)
 - [ ] (Принятый риск) exe без code-signing → SmartScreen; задокументировано в `README_START.txt:15-17` — добавить подпись при выпуске

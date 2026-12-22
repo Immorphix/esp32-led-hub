@@ -171,6 +171,7 @@ python tools\set_wifi.py --port COM(N) --ssid <SSID>
 Отключить Wi-Fi: `python tools\set_wifi.py --port COM(N) --off` — шлюз
 отключается от роутера и остаётся в режиме SoftAP (`192.168.4.1`).
 Статус: `python tools\set_wifi.py --port COM(N) --status`.
+Пароль Wi-Fi хранится в NVS зашифрованным (`wifi_pass_enc`: SHA-256-CTR + тег, ключ из MAC платы); старый открытый `wifi_pass` мигрирует при первом старте. Это защита от простого дампа NVS, но не полноценное flash/NVS-шифрование.
 
 ### Как найти адрес шлюза
 
@@ -267,11 +268,13 @@ ping / ver / reboot / help
 2. На каждом узле задай тот же ключ: `espnow key <32 hex>` (можно скопировать выведенный шлюзом ключ).
 3. Перезагрузи шлюз и все узлы командой `reboot` — после старта в serial будет `[ESPNOW] encrypt=on`.
 
-Broadcast `HELLO` остаётся без шифрования (по нему узлы находят шлюз), а unicast-кадры (`Command`, `Status`, `Ack`, `HelloAck`) шифруются. `espnow` или `espnow key` показывают `encrypt=on/off` и ключ; `espnow key clear` снимает ключ (после `reboot`). Если ключ не совпадает, узел не сможет обменяться с шлюзом. Изменения ключа применяются только после перезагрузки.
+Broadcast `HELLO` остаётся без шифрования (по нему узлы находят шлюз), а unicast-кадры (`Command`, `Status`, `Ack`, `HelloAck`) шифруются. `espnow` или `espnow key` показывают `encrypt=on/off` и ключ; `espnow key clear` снимает ключ (после `reboot`). Если ключ не совпадает, узел не сможет обменяться с шлюзом. Изменения ключа применяются только после перезагрузки. При отсутствии или ошибке PMK в boot-логе выводится `[ESPNOW] WARNING: encryption disabled (no valid key)`. Узел принимает кадры только от известного MAC мастера (до знакомства — только `Hello`), шлюз игнорирует `Status`/`BleDevice` от неизвестных MAC; broadcast `Hello` остаётся открытым (ограничение ESP-NOW).
 
 ## OTA узлов через Wi-Fi шлюза
 
 Шлюз принимает бинарник узла по Wi-Fi (HTTP API) и передаёт его узлу по ESP-NOW порциями (`OtaBegin` → `OtaData` 64 Б → `OtaEnd`, с ACK и ретраями). Файл временно хранится в SPIFFS шлюза (`/node.ota`). Лимит — 3.5 МБ.
+
+`OtaBeginPayload` (36 байт) содержит размер и SHA-256 образа; шлюз печатает `[OTA] sha256=...` при старте. Узел обновляет SHA-256 только для принятых (не дублирующих) `OtaData`, на `OtaEnd` сверяет размер и хеш (при ошибке — `OtaAck` статус 6 и `esp_ota_abort`), затем вызывает `esp_ota_end`. Старый узел игнорирует хвост `OtaBegin`, но новый узел требует новый шлюз — обновляйте шлюз первым.
 
 Условия: узел online (есть в таблице шлюза), токен — `web_token` (serial `[WEB] token=...` или команда `web`).
 
@@ -333,7 +336,7 @@ firmware/src/           прошивка gateway/node (PlatformIO)
 docs/                   DEVELOPER.md, SPEECH_MODELS.md
 packaging/              тексты архивов (README_START, README_FLASH, THIRD_PARTY_NOTICES)
 tools/                  provision.py, set_wifi.py, download_vosk_model.py, make_release.py, verify_release.py
-tests/                  693 теста (pytest), включая offscreen Qt, устройства, сценарии, загрузку модели, роль портов, упаковку релиза и встроенные Night/PIR targets
+tests/                  696 тестов (pytest), включая offscreen Qt, устройства, сценарии, загрузку модели, роль портов, упаковку релиза и встроенные Night/PIR targets
 run_ledhub.py           точка входа для PyInstaller
 LED_Hub.spec            onedir-сборка Qt + Vosk
 ```

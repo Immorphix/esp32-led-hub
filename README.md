@@ -55,7 +55,7 @@ python -m esptool --chip esp32s3 --port <COM-порт> --baud 115200 --before de
 
 ## Для разработчиков
 
-- Полное руководство: архитектура, протокол USB/ESP-NOW, веб-мастер, OTA, прошивка через PlatformIO, запуск из исходников, тесты (693), сборка exe и релиза — [docs/DEVELOPER.md](docs/DEVELOPER.md).
+- Полное руководство: архитектура, протокол USB/ESP-NOW, веб-мастер, OTA, прошивка через PlatformIO, запуск из исходников, тесты (696), сборка exe и релиза — [docs/DEVELOPER.md](docs/DEVELOPER.md).
 - Голосовые модели и альтернативы — [docs/SPEECH_MODELS.md](docs/SPEECH_MODELS.md).
 - Быстрый запуск из исходников: Python 3.12 → `python -m pip install -r requirements-dev.txt` → `python -m ledhub`; тесты: `python -m pytest -q`; релиз: `build_exe.bat` → `python tools/make_release.py --version 2.7.1` → `python tools/verify_release.py --manifest ...`.
 

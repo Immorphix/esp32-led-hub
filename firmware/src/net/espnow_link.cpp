@@ -61,6 +61,9 @@ void onRecv(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
     if (g_link == nullptr || info == nullptr || data == nullptr || len <= 0) {
         return;
     }
+    if (std::memcmp(info->src_addr, BROADCAST_MAC, 6) == 0) {
+        return;
+    }
     Frame frame;
     if (!decode_frame(data, static_cast<size_t>(len), frame)) {
         return;
@@ -77,13 +80,20 @@ bool EspNowLink::begin(uint8_t channel, const char* keyHex) {
     if (esp_now_init() != ESP_OK) {
         return false;
     }
+    bool hasKey = false;
     if (keyHex != nullptr && parseKey16(keyHex, key_)) {
-        if (esp_now_set_pmk(key_) == ESP_OK) {
-            hasKey_ = true;
+        const esp_err_t err = esp_now_set_pmk(key_);
+        if (err == ESP_OK) {
+            hasKey = true;
         } else {
-            hasKey_ = false;
-            Serial.println("[ESPNOW] pmk set failed");
+            std::memset(key_, 0, sizeof(key_));
+            Serial.printf("[ESPNOW] pmk set failed: %s; encryption disabled\n",
+                          esp_err_to_name(err));
         }
+    }
+    hasKey_ = hasKey;
+    if (!hasKey_) {
+        Serial.println("[ESPNOW] WARNING: encryption disabled (no valid key)");
     }
     esp_now_register_send_cb(onSent);
     esp_now_register_recv_cb(onRecv);

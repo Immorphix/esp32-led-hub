@@ -81,6 +81,11 @@ struct SetMacPayload {
     uint8_t mac[6];
 } __attribute__((packed));
 
+struct OtaBeginPayload {
+    uint32_t size = 0;
+    uint8_t sha256[32] = {};
+} __attribute__((packed));
+
 // 48 байт только ленты; полный payload — 52 байта.
 constexpr size_t STATUS_STRIPS_SIZE = sizeof(WireStrip) * STRIP_COUNT;
 constexpr size_t STATUS_PAYLOAD_SIZE = sizeof(StatusPayload);
@@ -88,6 +93,7 @@ static_assert(sizeof(WireStrip) == 12, "WireStrip layout changed: bump PROTO_VER
 static_assert(sizeof(StatusPayload) == 52, "StatusPayload layout changed: bump PROTO_VERSION");
 static_assert(sizeof(BleDevicePayload) == 31, "BleDevicePayload layout changed");
 static_assert(sizeof(SetMacPayload) == 7, "SetMacPayload layout changed");
+static_assert(sizeof(OtaBeginPayload) == 36, "OtaBeginPayload layout changed: bump PROTO_VERSION");
 
 uint16_t crc16_ccitt(const uint8_t* data, size_t len);
 

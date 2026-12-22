@@ -64,15 +64,14 @@
   В boot-логе узла: `[BLE] strips=4, NimBLE max connections=4`.
 - ESP-NOW: кадры из callback складываются в очередь и разбираются в `loop()`;
   ACK + 3 ретрая по 80 мс; дедуп seq; `fw` санитизируется; JSON 6 КБ.
-- Шифрование ESP-NOW (PMK+LMK) — опционально: ключ 16 байт (32 hex) хранится в NVS `espnow_key`; на шлюзе `espnow key gen`, на узлах `espnow key <32hex>`, применяется после `reboot`; broadcast `HELLO` без шифрования, unicast (`Command`/`Status`/`Ack`/`HelloAck`) — `encrypt=true` с `lmk`; `espnow key clear` выключает.
+- Шифрование ESP-NOW (PMK+LMK) — опционально: ключ 16 байт (32 hex) хранится в NVS `espnow_key`; на шлюзе `espnow key gen`, на узлах `espnow key <32hex>`, применяется после `reboot`; broadcast `HELLO` без шифрования, unicast (`Command`/`Status`/`Ack`/`HelloAck`) — `encrypt=true` с `lmk`; `espnow key clear` выключает. При отсутствии/ошибке PMK выводится `[ESPNOW] WARNING: encryption disabled`. Узел принимает кадры только от известного MAC мастера (до знакомства — только `Hello`), шлюз игнорирует `Status`/`BleDevice` от неизвестных MAC; broadcast `Hello` остаётся открытым (ограничение ESP-NOW).
 - Статический MAC узлов: при online узле шлюз пишет `node_mac_<id>` в NVS (только при смене MAC); при старте `g_registry.addKnown` поднимает их offline, live-кадры переводят в online.
 - Веб-мастер: `esp_http_server`, `/`, `/api/state`, `/api/cmd` с токеном,
   WebSocket `/ws` для статуса (fallback — polling `/api/state` раз в 2 с).
-- OTA узлов: HTTP POST `/api/ota` (сырой .bin в SPIFFS `/node.ota`, до 3.5 МБ) и POST `/api/ota/start?node=N`, токен в заголовке `X-LEDHub-Token`; шлюз шлёт по ESP-NOW `OtaBegin`/`OtaData`(64 Б)/`OtaEnd` с `OtaAck` (stop-and-wait, 500 мс × 5 ретраев); узел пишет через `esp_ota_begin/write/end`, `esp_ota_set_boot_partition`, перезагружается через 1500 мс (окно для повторного ACK `OtaEnd`); повтор потерянного ACK идемпотентен.
+- OTA узлов: HTTP POST `/api/ota` (сырой .bin в SPIFFS `/node.ota`, до 3.5 МБ) и POST `/api/ota/start?node=N`, токен в заголовке `X-LEDHub-Token`; шлюз шлёт по ESP-NOW `OtaBegin` (36 байт: размер + SHA-256)/`OtaData`(64 Б)/`OtaEnd` с `OtaAck` (stop-and-wait, 500 мс × 5 ретраев); узел пишет через `esp_ota_begin/write/end`, проверяет размер и SHA-256 (только принятые `OtaData`), при ошибке `OtaAck` статус 6 и `esp_ota_abort`, затем `esp_ota_set_boot_partition`, перезагружается через 1500 мс (окно для повторного ACK `OtaEnd`); повтор потерянного ACK идемпотентен. Новый узел требует новый шлюз (обновлять шлюз первым).
 - **Провижининг:** `python tools/provision.py --node COM(N)=1 --node COM(N)=2 --gateway COM(N)`.
 - **Wi-Fi:** `python tools/set_wifi.py --port COM(N) --ssid <SSID>` (пароль вводится
-  скрыто; `--status`, `--off`). Пароль Wi-Fi хранится в NVS открытым текстом —
-  ограничение.
+  скрыто; `--status`, `--off`). Пароль Wi-Fi хранится в NVS зашифрованным (`wifi_pass_enc`: SHA-256-CTR + тег, ключ из MAC платы), старый открытый `wifi_pass` мигрирует при первом старте; это защита от простого дампа NVS, не полноценное flash/NVS-шифрование.
 
 ### Грабли прошивки (Windows)
 
@@ -122,7 +121,7 @@
 - **Трей:** окно сворачивается в системный трей (иконка-кольцо), меню
   «Открыть»/«Выход», двойной клик возвращает окно; в offscreen не создаётся.
 - **PyInstaller:** `run_ledhub.py` + `LED_Hub.spec` (onedir, PySide6, Vosk
-  DLL), `build_exe.bat`; модель внешняя. Тесты — **693 зелёных**, включая
+  DLL), `build_exe.bat`; модель внешняя. Тесты — **696 зелёных**, включая
   offscreen Qt, вкладку устройств, трей, блокировку второго экземпляра и
   выбор реальных лент для встроенных Night/PIR.
 - Legacy Tk-клиент перенесён в `tests/legacy_led_hub.py` и используется
@@ -132,7 +131,7 @@
 ## Git / релиз
 
 - Релиз — это оформленная версия для пользователей, а не каждый коммит: после значительных изменений Qwen4 отдельно оценивает необходимость релиза и не оставляет расхождение «версия в main выше последнего релиза» без объяснения.
-- После v2.7.1 в `main` накоплены исправления надёжности и безопасности (пауза в простое SerialLink, symlink-защита zip, серверный буфер WebSocket-статуса, отложенное сохранение яркости в NVS, проверка свободного места SPIFFS перед OTA, защита VoiceService.stop от второго worker, полная отдача веб-страницы чанками и WebSocket-рассылка через `httpd_get_client_list`, проверка фактического `softAPSSID` в `ensureAp`). Qwen рекомендовал не выпускать отдельный релиз 2.7.2 сейчас, а включить их в следующий; версия в `main` остаётся 2.7.1.
+- После v2.7.1 в `main` накоплены исправления надёжности и безопасности (пауза в простое SerialLink, symlink-защита zip, серверный буфер WebSocket-статуса, отложенное сохранение яркости в NVS, проверка свободного места SPIFFS перед OTA, защита VoiceService.stop от второго worker, полная отдача веб-страницы чанками и WebSocket-рассылка через `httpd_get_client_list`, проверка фактического `softAPSSID` в `ensureAp`, атомарный конфиг с `.bak`, веб-токен в заголовке `X-LEDHub-Token` с constant-time проверкой, SHA-256 OTA, фильтр источника ESP-NOW и предупреждение о выключенном PMK, шифрование Wi-Fi пароля в NVS). Qwen рекомендовал не выпускать отдельный релиз 2.7.2 сейчас, а включить их в следующий; версия в `main` остаётся 2.7.1.
 - **main** — **2.7.1** (`PROTO_VERSION 4`): 4 ленты на узел, WebSocket
   `/ws`, опциональное шифрование ESP-NOW, статический MAC fallback из NVS,
   OTA узлов через Wi-Fi шлюза, вкладка «Сценарии» с кастомными сценариями и
