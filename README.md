@@ -3,7 +3,7 @@
 Управление BLE-лентами LEDnetWF через ESP32-S3: шлюз + узлы по ESP-NOW,
 веб-мастер на шлюзе и настольное приложение для Windows.
 
-## Скачать и запустить (Windows, без программирования)
+## Скачать и запустить
 
 1. Откройте [GitHub Releases](https://github.com/Immorphix/esp32-led-hub/releases/latest) и скачайте **`ledhub-2.7.2-windows-x64.zip`**.
 2. Распакуйте архив в любую папку (например, `C:\LEDHub`) и запустите **`LED_Hub\LED_Hub.exe`**. Python и установка зависимостей не нужны. Папку `_internal` рядом с exe не удаляйте и не отделяйте от `LED_Hub.exe`.
