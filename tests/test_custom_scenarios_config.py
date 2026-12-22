@@ -863,6 +863,49 @@ def test_load_broken_json_returns_defaults(tmp_path):
     assert cfg.custom_scenarios == []
 
 
+def test_load_corrupt_json_recovers_from_backup(tmp_path):
+    cfg = config.AppConfig(port="COM7", baud=921600)
+    path = tmp_path / "config.json"
+    path.write_text("{not valid json", encoding="utf-8")
+    backup = tmp_path / "config.json.bak"
+    backup.write_text(json.dumps(cfg.to_mapping(), ensure_ascii=False), encoding="utf-8")
+
+    loaded = config.load(path)
+
+    assert loaded == cfg
+    assert loaded.port == "COM7"
+
+
+def test_save_creates_backup_and_keeps_previous_version(tmp_path):
+    path = tmp_path / "config.json"
+    first = config.AppConfig(port="COM5", baud=115200)
+    second = config.AppConfig(port="COM7", baud=921600)
+
+    config.save(first, path)
+    config.save(second, path)
+
+    assert config.load(path) == second
+    backup = tmp_path / "config.json.bak"
+    assert json.loads(backup.read_text(encoding="utf-8")) == first.to_mapping()
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_save_failure_keeps_existing_config(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    first = config.AppConfig(port="COM5", baud=115200)
+    second = config.AppConfig(port="COM7", baud=921600)
+    config.save(first, path)
+
+    def fail_replace(_src, _dst):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(config.os, "replace", fail_replace)
+    config.save(second, path)
+
+    assert config.load(path) == first
+    assert not list(tmp_path.glob("*.tmp"))
+
+
 def test_load_old_json_file_without_custom_scenarios(tmp_path):
     raw = rich_mapping()
     del raw["custom_scenarios"]

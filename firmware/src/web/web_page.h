@@ -44,9 +44,9 @@ const $ = (s, r=document) => r.querySelector(s);
 function log(t){ $('#log').textContent = new Date().toLocaleTimeString() + '  ' + t; }
 function el(tag, cls, text){ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }
 async function cmd(params){
-  const q = new URLSearchParams(Object.assign({token:TOKEN}, params));
+  const q = new URLSearchParams(params);
   try{
-    const r = await fetch('/api/cmd?' + q, {cache:'no-store'});
+    const r = await fetch('/api/cmd?' + q, {cache:'no-store', headers:{'X-LEDHub-Token':TOKEN}});
     const j = await r.json().catch(() => ({}));
     log((r.ok && j.ok) ? ('OK ' + params.action + ' node=' + params.node + ' strip=' + params.strip) : ('ошибка: ' + (j.error || r.status)));
   }catch(e){ log('сеть: ' + e); }
@@ -117,7 +117,7 @@ function applyState(j){
 }
 async function refresh(){
   try{
-    const r = await fetch('/api/state', {cache:'no-store'});
+    const r = await fetch('/api/state', {cache:'no-store', headers:{'X-LEDHub-Token':TOKEN}});
     if(!r.ok) throw new Error(r.status);
     const j = await r.json();
     applyState(j);

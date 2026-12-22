@@ -192,7 +192,7 @@ IP выдаёт роутер по DHCP и он может измениться �
 
 - SoftAP: `LED-Hub`, адрес `192.168.4.1`; пароль генерируется при первом старте и хранится в NVS (`ap_pass`), меняется командой `web pass <8..63>` + `reboot`.
 - Страница: статус, RSSI, прошивка, uptime, управление каждой лентой.
-- API: `GET /api/state` — JSON, `GET /api/cmd` — команды с токеном (токен генерируется при первом старте в NVS `web_token`, печатается в serial `[WEB] token=...` и подставляется в страницу). Сменить: `web token <8..32, A-Za-z0-9_->` + `reboot`. Статус приходит по WebSocket `/ws` (раз в ~1 с); при обрыве страница сама переходит на опрос `/api/state` (раз в 2 с).
+- API: `GET /api/state` — JSON, `GET /api/cmd` — команды; оба требуют токен в заголовке `X-LEDHub-Token` (constant-time сравнение; в URL query токен не принимается). Токен генерируется при первом старте в NVS `web_token`, печатается в serial `[WEB] token=...` и подставляется в страницу. Сменить: `web token <8..32, A-Za-z0-9_->` + `reboot`. Статус приходит по WebSocket `/ws` (раз в ~1 с); при обрыве страница сама переходит на опрос `/api/state` (раз в 2 с).
 - Канал SoftAP следует за STA: если шлюз подключён к роутеру, AP и ESP-NOW
   живут на канале роутера.
 - Веб-секреты по serial: `web` или `web status` — показать текущие токен и пароль AP; `web pass <пароль>` (8..63 printable ASCII) и `web token <токен>` (8..32 символа `A-Za-z0-9_-`) сохраняют значения в NVS и применяются после `reboot`.
@@ -277,9 +277,11 @@ Broadcast `HELLO` остаётся без шифрования (по нему у
 
 ```powershell
 curl.exe -X POST --data-binary "@firmware\.pio\build\node\firmware.bin" `
-  "http://<IP-шлюза>/api/ota?token=<WEB_TOKEN>"
+  -H "X-LEDHub-Token: <WEB_TOKEN>" `
+  "http://<IP-шлюза>/api/ota"
 
-curl.exe -X POST "http://<IP-шлюза>/api/ota/start?node=1&token=<WEB_TOKEN>"
+curl.exe -X POST -H "X-LEDHub-Token: <WEB_TOKEN>" `
+  "http://<IP-шлюза>/api/ota/start?node=1"
 ```
 Вместо `curl.exe` можно использовать `Invoke-WebRequest -Method Post -InFile ... -ContentType application/octet-stream`.
 

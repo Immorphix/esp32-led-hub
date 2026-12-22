@@ -11,6 +11,7 @@ import json
 import math
 import os
 import sys
+import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -472,23 +473,69 @@ class AppConfig:
         )
 
 
+def _backup_path(path: Path) -> Path:
+    return path.with_name(path.name + ".bak")
+
+
+def _read_json(path: Path) -> Any:
+    with path.open("r", encoding="utf-8") as file:
+        return json.load(file)
+
+
 def load(path: str | Path = CONFIG_FILE) -> AppConfig:
-    """Читает конфиг; нет файла или битый JSON — значения по умолчанию."""
-    try:
-        with open(path, "r", encoding="utf-8") as file:
-            data = json.load(file)
-    except (OSError, ValueError):
-        return AppConfig()
-    return AppConfig.from_mapping(data)
+    """Читает конфиг; при битом основном файле пробует .bak, иначе defaults."""
+    target = Path(path)
+    for candidate in (target, _backup_path(target)):
+        try:
+            data = _read_json(candidate)
+        except (OSError, ValueError):
+            continue
+        return AppConfig.from_mapping(data)
+    return AppConfig()
 
 
 def save(cfg: AppConfig, path: str | Path = CONFIG_FILE) -> None:
-    """Пишет конфиг в UTF-8 JSON; ошибки ввода-вывода молча игнорируются."""
+    """Атомарно пишет UTF-8 JSON и сохраняет предыдущую версию в .bak."""
+    target = Path(path)
+    backup = _backup_path(target)
+    tmp_name: str | None = None
     try:
-        with open(path, "w", encoding="utf-8") as file:
-            json.dump(cfg.to_mapping(), file, indent=2, ensure_ascii=False)
+        payload = json.dumps(cfg.to_mapping(), indent=2, ensure_ascii=False)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.is_file():
+            backup_tmp = backup.with_name(backup.name + f".{os.getpid()}.tmp")
+            try:
+                with target.open("rb") as src, backup_tmp.open("wb") as dst:
+                    while True:
+                        chunk = src.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        dst.write(chunk)
+                os.replace(backup_tmp, backup)
+            except OSError:
+                pass
+            finally:
+                try:
+                    backup_tmp.unlink(missing_ok=True)
+                except OSError:
+                    pass
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=target.name + ".", suffix=".tmp", dir=target.parent
+        )
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            file.write(payload)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(tmp_name, target)
+        tmp_name = None
     except (OSError, TypeError, ValueError):
         pass
+    finally:
+        if tmp_name is not None:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
 
 
 def default_config_path() -> Path:

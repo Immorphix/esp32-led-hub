@@ -5,6 +5,7 @@
 
 #include <Arduino.h>
 #include <esp_http_server.h>
+#include <mbedtls/constant_time.h>
 #include <SPIFFS.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
@@ -61,16 +62,29 @@ esp_err_t sendJsonError(httpd_req_t* req, const char* status, const char* error)
     return httpd_resp_sendstr(req, buf);
 }
 
-bool queryTokenOk(httpd_req_t* req) {
-    char query[160];
-    if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK) {
+bool tokenMatches(const char* value) {
+    if (value == nullptr || g_token[0] == '\0') {
         return false;
     }
-    char value[64];
-    if (httpd_query_key_value(query, "token", value, sizeof(value)) != ESP_OK) {
+    char candidate[sizeof(g_token)] = {};
+    const size_t len = std::strlen(value);
+    if (len >= sizeof(candidate)) {
         return false;
     }
-    return g_token[0] != '\0' && std::strcmp(value, g_token) == 0;
+    std::memcpy(candidate, value, len);
+    volatile unsigned char diff = 0;
+    for (size_t i = 0; i < sizeof(g_token); ++i) {
+        diff |= static_cast<unsigned char>(candidate[i] ^ g_token[i]);
+    }
+    return diff == 0;
+}
+
+bool headerTokenOk(httpd_req_t* req) {
+    char value[sizeof(g_token)] = {};
+    if (httpd_req_get_hdr_value_str(req, "X-LEDHub-Token", value, sizeof(value)) != ESP_OK) {
+        return false;
+    }
+    return tokenMatches(value);
 }
 
 esp_err_t rootGet(httpd_req_t* req) {
@@ -95,6 +109,9 @@ esp_err_t rootGet(httpd_req_t* req) {
 }
 
 esp_err_t stateGet(httpd_req_t* req) {
+    if (!headerTokenOk(req)) {
+        return sendJsonError(req, "403 Forbidden", "bad token");
+    }
     size_t len = 2;
     if (g_mux != nullptr) {
         xSemaphoreTake(g_mux, portMAX_DELAY);
@@ -117,16 +134,15 @@ esp_err_t stateGet(httpd_req_t* req) {
 }
 
 esp_err_t cmdGet(httpd_req_t* req) {
+    if (!headerTokenOk(req)) {
+        return sendJsonError(req, "403 Forbidden", "bad token");
+    }
     char query[160];
     if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK) {
         return sendJsonError(req, "400 Bad Request", "query required");
     }
 
     char value[64];
-    if (httpd_query_key_value(query, "token", value, sizeof(value)) != ESP_OK ||
-        g_token[0] == '\0' || std::strcmp(value, g_token) != 0) {
-        return sendJsonError(req, "403 Forbidden", "bad token");
-    }
 
     uint8_t nodeId = 0;
     if (httpd_query_key_value(query, "node", value, sizeof(value)) != ESP_OK) {
@@ -223,7 +239,7 @@ esp_err_t wsHandler(httpd_req_t* req) {
 }
 
 esp_err_t otaUploadPost(httpd_req_t* req) {
-    if (!queryTokenOk(req)) {
+    if (!headerTokenOk(req)) {
         return sendJsonError(req, "403 Forbidden", "bad token");
     }
     constexpr int OTA_MAX_SIZE = 3500000;
@@ -282,7 +298,7 @@ esp_err_t otaUploadPost(httpd_req_t* req) {
 }
 
 esp_err_t otaStartPost(httpd_req_t* req) {
-    if (!queryTokenOk(req)) {
+    if (!headerTokenOk(req)) {
         return sendJsonError(req, "403 Forbidden", "bad token");
     }
     char query[160];
