@@ -299,7 +299,7 @@ scan
 {
   "type": "status",
   "role": "gateway",
-  "fw": "2.7.2",
+  "fw": "2.8.0",
   "mode": "ALT",
   "baud": 115200,
   "uptime": 123,
@@ -310,7 +310,7 @@ scan
       "id": 1,
       "mac": "AA:BB:CC:DD:EE:FF",
       "rssi": -40,
-      "fw": "2.7.2",
+      "fw": "2.8.0",
       "online": true,
       "uptime": 120,
       "hasStatus": true,

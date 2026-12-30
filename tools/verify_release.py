@@ -209,8 +209,9 @@ def verify_manifest(manifest_path: Path, smoke: bool = True) -> dict:
     model_name = f"{_MODEL_NAME}.zip"
     gateway_name = f"ledhub-{version}-gateway.zip"
     node_name = f"ledhub-{version}-node.zip"
+    allinone_name = f"ledhub-{version}-allinone.zip"
 
-    for name in (app_name, model_name, gateway_name, node_name):
+    for name in (app_name, model_name, gateway_name, node_name, allinone_name):
         if name not in assets:
             raise ReleaseVerifyError(f"В манифесте нет ассета {name}")
         _verify_asset_file(base_dir / name, assets[name])
@@ -219,6 +220,7 @@ def verify_manifest(manifest_path: Path, smoke: bool = True) -> dict:
     _check_model_zip(base_dir / model_name)
     _check_firmware_zip(base_dir / gateway_name)
     _check_firmware_zip(base_dir / node_name)
+    _check_firmware_zip(base_dir / allinone_name)
 
     if smoke:
         _run_smoke(base_dir / app_name)

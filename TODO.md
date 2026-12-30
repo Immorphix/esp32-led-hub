@@ -20,6 +20,7 @@
 - [x] Web API: разбор query `/api/cmd` вынесен в `web/web_query.*` (`parse_cmd_query`, `parse_long`), `web_server.cpp` использует его; тесты в `firmware/test/test_web_query/`
 - [x] All-in-one прошивка (`ROLE_ALLINONE`, env `allinone`): одна плата ESP32-S3 = шлюз (Wi-Fi AP/STA, веб, ESP-NOW) + локальный узел (BLE-ленты, `nodeLocal*` API); локальный узел в registry с синтетическим MAC, маршрутизация `node <id>`/локальные слоты, `scan`/`mac`/`nodeid`/`baud` локально; self-OTA через `NodeOtaReceiver` из `/node.ota`; кнопка/LED локальные; сборка `pio run -e allinone` — SUCCESS
 - [ ] Живой тест all-in-one на плате: Wi-Fi AP+STA + BLE-ленты + ESP-NOW одновременно, канал роутера, 4 ленты, self-OTA, внешний узел, heap/стабильность
+- [x] Релиз v2.8.0: exe (PyInstaller), ассеты app/gateway/node/allinone/model, verify_release, тег и GitHub Release
 
 ## Ближайшее (P2 + протокол)
 

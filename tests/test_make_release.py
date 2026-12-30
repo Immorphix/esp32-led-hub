@@ -59,7 +59,7 @@ def release_tree(tmp_path: Path) -> dict[str, Path]:
     boot_app0.write_bytes(b"boot-app0")
 
     fw = tmp_path / "fw"
-    for role in ("gateway", "node"):
+    for role in ("gateway", "node", "allinone"):
         role_dir = fw / role
         role_dir.mkdir(parents=True)
         (role_dir / "bootloader.bin").write_bytes(f"bootloader-{role}".encode())
@@ -289,6 +289,7 @@ def test_make_release_assets_and_manifest(release_tree):
         "vosk-model-small-ru-0.22.zip",
         f"ledhub-{version}-gateway.zip",
         f"ledhub-{version}-node.zip",
+        f"ledhub-{version}-allinone.zip",
     }
     assert set(manifest["assets"]) == expected
     for name in expected:
@@ -350,6 +351,7 @@ def test_main_cli_success(release_tree):
         "vosk-model-small-ru-0.22.zip",
         "ledhub-9.9.9-gateway.zip",
         "ledhub-9.9.9-node.zip",
+        "ledhub-9.9.9-allinone.zip",
         "release_manifest.json",
     ):
         assert (out / name).is_file(), name

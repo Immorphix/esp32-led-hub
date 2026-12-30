@@ -204,7 +204,7 @@ def make_release(
     model_zip_name = f"{MODEL_NAME}.zip"
     assets[model_zip_name] = build_model_zip(model_dir, out_dir / model_zip_name, packaging_dir)
 
-    for role in ("gateway", "node"):
+    for role in ("gateway", "node", "allinone"):
         fw_zip_name = f"ledhub-{version}-{role}.zip"
         assets[fw_zip_name] = build_firmware_zip(
             firmware_dir / role, out_dir / fw_zip_name, boot_app0, flash_readme

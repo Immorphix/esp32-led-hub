@@ -2,7 +2,7 @@
 
 > Пользовательская инструкция «скачал → запустил» — в [README.md](../README.md).
 > Голосовые модели, ссылки на Vosk и альтернативы — в [docs/SPEECH_MODELS.md](SPEECH_MODELS.md).
-> Версия main: 2.7.2.
+> Версия main: 2.8.0.
 
 Управление BLE-лентами LEDnetWF через ESP32-S3: шлюз + узлы по ESP-NOW,
 веб-мастер на шлюзе и настольное приложение на PySide6.
@@ -15,11 +15,11 @@
 - **Приложение** — `python -m ledhub` (PySide6) или готовый
   `dist\LED_Hub\LED_Hub.exe`; работает по USB без сети.
 
-Последний релиз — **2.7.2** (PROTO 4, security-аудит: OTA SHA-256, фильтр ESP-NOW, токен в заголовке, шифрование Wi-Fi пароля в NVS, атомарный конфиг).
-В `main` сейчас **2.7.2**.
+Последний релиз — **2.8.0** (PROTO 4: рефакторинг прошивки + host-тесты, режим all-in-one экспериментально, авто-добавление BLE-устройств, P3 пробелы в SSID/пароле, broadcast-команды, CI прошивок).
+В `main` сейчас **2.8.0**.
 
 Что нового — в
-[GitHub Releases](https://github.com/Immorphix/esp32-led-hub/releases/tag/v2.7.2).
+[GitHub Releases](https://github.com/Immorphix/esp32-led-hub/releases/tag/v2.8.0).
 
 ## Что умеет
 
@@ -329,7 +329,7 @@ curl.exe -X POST -H "X-LEDHub-Token: <WEB_TOKEN>" `
 
 После значительных изменений Qwen4 оценивает, нужен ли новый GitHub Release: смотрит, есть ли пользовательские изменения или важные исправления, прошли ли тесты и сборки, и предлагает «выпускать / не выпускать». Релиз — это оформленная версия для пользователей, а не каждый коммит; если версия в main выше последнего релиза, причина должна быть понятна. При выпуске готовятся тег, ассеты через `make_release.py`, проверка `verify_release.py` и GitHub Release с описанием.
 
-- `tools/make_release.py --version 2.7.2 [--out-dir ...]`: собирает 4 ассета — `ledhub-<ver>-windows-x64.zip` (LED_Hub.exe + `_internal` + README_START/THIRD_PARTY_NOTICES, БЕЗ `led_hub_config.json` и без Vosk-модели), `vosk-model-small-ru-0.22.zip` (из `%LOCALAPPDATA%\LEDHub\models`), `ledhub-<ver>-gateway.zip` и `-node.zip` (плоско: bootloader/boot_app0/partitions/firmware/firmware.factory.bin/README_FLASH), плюс `release_manifest.json`.
+- `tools/make_release.py --version 2.8.0 [--out-dir ...]`: собирает 5 ассетов — `ledhub-<ver>-windows-x64.zip` (LED_Hub.exe + `_internal` + README_START/THIRD_PARTY_NOTICES, БЕЗ `led_hub_config.json` и без Vosk-модели), `vosk-model-small-ru-0.22.zip` (из `%LOCALAPPDATA%\LEDHub\models`), `ledhub-<ver>-gateway.zip`, `-node.zip` и `-allinone.zip` (плоско: bootloader/boot_app0/partitions/firmware/firmware.factory.bin/README_FLASH), плюс `release_manifest.json`.
 - `tools/verify_release.py --manifest <...> [--no-smoke]`: проверяет размеры/SHA-256/zip-структуру/отсутствие конфига/модели в app-zip и запускает `LED_Hub.exe --smoke` из распакованного архива.
 - Подпись Windows exe: `docs/SIGNING.md`, `.github/workflows/sign-windows.yml` (SignPath Foundation), `packaging/signpath-artifact-config.xml`; PE-метаданные `ProductName=LED Hub`/`ProductVersion=FW_VERSION` задаются в `LED_Hub.spec`.
 - `packaging/README_START.txt`, `README_FLASH.txt`, `THIRD_PARTY_NOTICES.txt` — тексты внутри архивов.
@@ -356,7 +356,7 @@ firmware/src/           прошивка gateway/node/allinone (PlatformIO)
   net/                  espnow_link, registry (таблица узлов, seq/таймауты)
   led/                  lednetwf + lednetwf_proto (BLE-ленты/пакеты, только узел)
   web/                  web_server, web_query, web_page (только шлюз)
-firmware/test/test_*/   host-тесты прошивки (Unity, env:native; 5 сьютов, 90 тестов)
+firmware/test/test_*/   host-тесты прошивки (Unity, env:native; 5 сьютов, 91 тест)
 docs/                   PROTOCOL.md, ARCHITECTURE.md, DEVELOPER.md, HISTORY.md, SPEECH_MODELS.md, SIGNING.md
 packaging/              тексты архивов (README_START, README_FLASH, THIRD_PARTY_NOTICES)
 tools/                  provision.py, set_wifi.py, download_vosk_model.py, make_release.py, verify_release.py, gen_protocol_manifest.py
