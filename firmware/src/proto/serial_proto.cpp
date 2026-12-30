@@ -116,8 +116,17 @@ bool equals_ci(const char* s, const char* word) {
     return *s == '\0' && *word == '\0';
 }
 
-// Копирует значение Wi-Fi без хвостовых пробелов (регистр сохраняется).
-bool copy_wifi_value(const char* src, char* dst, size_t cap) {
+// Копирует значение как есть: регистр и пробелы (в т.ч. хвостовые) значимы.
+bool copy_raw_value(const char* src, char* dst, size_t cap) {
+    const size_t len = std::strlen(src);
+    if (len == 0 || len >= cap) return false;
+    std::memcpy(dst, src, len);
+    dst[len] = '\0';
+    return true;
+}
+
+// Копирует значение без хвостовых пробелов (веб-пароль и токен).
+bool copy_trimmed_value(const char* src, char* dst, size_t cap) {
     size_t len = std::strlen(src);
     while (len > 0 && (src[len - 1] == ' ' || src[len - 1] == '\t')) {
         --len;
@@ -174,15 +183,17 @@ bool parse_serial_line(const char* line, SerialCommand& out) {
         }
         if (starts_with_ci(arg, "ssid") && (arg[4] == ' ' || arg[4] == '\0')) {
             arg += 4;
-            while (*arg == ' ') ++arg;
-            if (!copy_wifi_value(arg, out.ssid, sizeof(out.ssid))) return false;
+            // Ровно один пробел — разделитель; остальные пробелы часть SSID.
+            if (*arg == ' ') ++arg;
+            if (!copy_raw_value(arg, out.ssid, sizeof(out.ssid))) return false;
             out.kind = SerialKind::WifiSsid;
             return true;
         }
         if (starts_with_ci(arg, "pass") && (arg[4] == ' ' || arg[4] == '\0')) {
             arg += 4;
-            while (*arg == ' ') ++arg;
-            if (!copy_wifi_value(arg, out.pass, sizeof(out.pass))) return false;
+            // Ровно один пробел — разделитель; остальные пробелы часть пароля.
+            if (*arg == ' ') ++arg;
+            if (!copy_raw_value(arg, out.pass, sizeof(out.pass))) return false;
             out.kind = SerialKind::WifiPass;
             return true;
         }
@@ -210,7 +221,7 @@ bool parse_serial_line(const char* line, SerialCommand& out) {
             (arg[4] == ' ' || arg[4] == '\t' || arg[4] == '\0')) {
             arg += 4;
             while (*arg == ' ' || *arg == '\t') ++arg;
-            if (!copy_wifi_value(arg, out.pass, sizeof(out.pass))) return false;
+            if (!copy_trimmed_value(arg, out.pass, sizeof(out.pass))) return false;
             out.kind = SerialKind::WebPass;
             return true;
         }
@@ -222,7 +233,7 @@ bool parse_serial_line(const char* line, SerialCommand& out) {
                 out.kind = SerialKind::WebStatus;
                 return true;
             }
-            if (!copy_wifi_value(arg, out.pass, sizeof(out.pass))) return false;
+            if (!copy_trimmed_value(arg, out.pass, sizeof(out.pass))) return false;
             out.kind = SerialKind::WebToken;
             return true;
         }

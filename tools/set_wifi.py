@@ -63,7 +63,8 @@ def main() -> int:
             print(send_command(ser, "wifi off", ("[WIFI] off", "[ERR]"), timeout=2.0).strip())
             return 0
 
-        ssid = args.ssid or input("SSID 2.4 ГГц: ").strip()
+        # Пробелы в SSID/пароле не тримятся: они могут быть частью значения.
+        ssid = args.ssid or input("SSID 2.4 ГГц: ")
         password = getpass.getpass("Пароль Wi-Fi (не отображается): ")
         if not ssid or not password:
             print("SSID и пароль обязательны")
