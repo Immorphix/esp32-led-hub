@@ -1,0 +1,29 @@
+// Роль шлюза: Wi-Fi/AP/STA, веб-мастер, маршрутизация команд, OTA узлов.
+#pragma once
+
+#ifdef ROLE_GATEWAY
+
+#include <cstddef>
+#include <cstdint>
+
+#include "proto/frame.h"
+#include "proto/serial_proto.h"
+
+namespace ledhub {
+
+void gatewaySetup();
+void gatewayLoop();
+void gatewayHandleSerial(const SerialCommand& cmd);
+bool gatewayHandleFrame(const Frame& frame, const uint8_t mac[6], int8_t rssi);
+void gatewayPrintPortState();
+void gatewayOnButtonShort();
+void gatewayOnButtonLong();
+size_t gatewayOnlineCount();
+bool gatewayOtaRequestInternal(uint8_t nodeId);
+
+}  // namespace ledhub
+
+// Вызывается из web_server.cpp (глобальное объявление в web_server.cpp).
+bool gatewayOtaRequest(uint8_t nodeId);
+
+#endif  // ROLE_GATEWAY
