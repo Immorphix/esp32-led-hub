@@ -2,30 +2,21 @@
 
 ## Готово
 
-- [x] Ветка `refactor/architecture`, baseline, `.gitignore`
-- [x] Characterization-тесты (голос, протокол, порты), пакет `ledhub`
-- [x] `config.py`, `voice/nlu.py`, `hardware/protocol.py`, `ports.py`, `link.py`
-- [x] `domain/strips.py`, `domain/scenes.py`, `ui/theme.py`, `app.py`
-- [x] Фикс гейта «затухание» + `KNOWN_DIVERGENCES`, тесты **131 зелёный**
-- [x] PlatformIO pioarduino 61.04.00, NimBLE 2.6, 16 МБ разделы
-- [x] Прошивка gateway/node, ESP-NOW автопоиск, ACK+3 ретрая, nodeid в NVS
-- [x] Прошивка трёх плат (115200), `nodeid 1/2`, оба узла ONLINE
-- [x] Маршрутизация `1 on`/`2 rgb`/`bri` на узел и обе ленты
-- [x] Ревью прошивки: очередь кадров, дедуп после ребута, санитизация fw, strtol
-- [x] Веб-мастер: SoftAP, `esp_http_server`, `/`, `/api/state`, `/api/cmd` с токеном
-- [x] Кэш статусов узлов, RSSI/яркость/uptime, JSON 6 КБ
-- [x] STA/APSTA: `wifi ssid/pass/off/status`, `tools/set_wifi.py`, `sta_ip` в JSON/на странице
-- [x] Узлы сканируют каналы и находят шлюз после смены канала/ребута
-- [x] BLE-статус по лентам (`WireStrip.ble`), бейджи `BLE`/`нет BLE` и `BLE: N/4` на странице
-- [x] Проверен failover: выключение узла-держателя BLE → резерв подхватывает за ~11 с
-- [x] Qt MVP: `python -m ledhub`, 3 вкладки, serial-мост, DTR/RTS, порт/baud, названия лент
-- [x] Фикс двойного масштабирования: `rgb` базовый + `bri`, масштабирует прошивка
-- [x] Релиз v2.0.0 (тег `eca49f7`, release notes, zip gateway/node)
-- [x] README переписан под 2.0 (прошивка, provision, set_wifi, поиск IP, веб)
-- [x] Релиз v2.6.0: тег, GitHub Release, zip gateway/node, SHA-256 в релиз-нотах
-- [x] Релиз v2.7.0: автоскачивание Vosk-модели, portable config, приоритет gateway, упаковка релизов, пользовательские docs
-- [x] Релиз v2.7.1: выбор реальных лент для встроенных Night/PIR (TargetPicker, targets, общий профиль PIR, легаси-совместимость)
-- [x] Релиз v2.7.2: security-аудит (OTA SHA-256, фильтр ESP-NOW, веб-токен в заголовке, шифрование Wi-Fi пароля в NVS, атомарный конфиг), исправления надёжности
+Архив выполненных задач и релизов: [docs/HISTORY.md](docs/HISTORY.md).
+
+## Firmware-рефакторинг (30.12.2026)
+
+- [x] `proto/status_json.*` вынесен из `serial_proto.cpp`; `serial_proto` и `frame` — чистые C++ без Arduino/ESP-NOW зависимостей
+- [x] `net/registry.*` отвязан от Arduino (`nowMs` параметром, `EspNowLink` вперёд-объявлен)
+- [x] `main.cpp` распилен (~210 строк): `app/common.*`, `gateway/gateway.*`, `node/node.*`, `security/wifi_pass.*`
+- [x] PlatformIO: роли собираются фильтрами каталогов (`gateway` без `led/`, `node/`; `node` без `web/`, `gateway/`); общие настройки ESP32 вынесены из `[env]`
+- [x] Host-тесты прошивки: `firmware/test/test_host/` (22 Unity-теста: frame/CRC, serial parser, status_json, registry), `[env:native]` → `pio test -e native`
+- [x] CI: job `firmware` на ubuntu-latest — `pio test -e native` + `pio run -e gateway` + `pio run -e node`, кэш `~/.platformio`
+- [x] Документация: `docs/PROTOCOL.md`, `docs/ARCHITECTURE.md`, `docs/HISTORY.md`
+- [ ] Host-тесты OTA state machine: вынести чистую логику из `gateway/gateway.cpp`/`node/node.cpp` (интерфейс транспорта/флеша, потеря ACK, дубликаты, seq, hash/size, reboot window)
+- [ ] Host-тесты `security/wifi_pass` (mock psa/esp_mac) и `lednetwf.cpp` (packet builders/checksum)
+- [x] Протокольный манифест/генератор констант: `tools/gen_protocol_manifest.py` → `docs/protocol_manifest.json` (FW_VERSION, PROTO_VERSION, STRIP_COUNT, лимит узлов, размеры кадра/payload, enum'ы), тест `tests/test_protocol_manifest.py` ловит рассинхрон, `static_assert(sizeof(CommandPayload)==7)` в `frame.h`
+- [ ] Web API: выделить чистый разбор query `/api/cmd` и покрыть тестами
 
 ## Ближайшее (P2 + протокол)
 
@@ -93,8 +84,9 @@
 
 ## Тесты и инфра
 
-- [x] `pytest`: 703 passed (включая offscreen Qt, fake Vosk backend, вкладку устройств, сценарии, выбор лент Night/PIR и пробелы в SSID/пароле)
-- [x] GitHub Actions CI (`.github/workflows/ci.yml`): pytest на windows-latest / Python 3.12
+- [x] `pytest`: 705 passed (включая offscreen Qt, fake Vosk backend, вкладку устройств, сценарии, выбор лент Night/PIR, пробелы в SSID/пароле и синхронность `protocol_manifest.json`)
+- [x] Host-тесты прошивки: 22 passed (`pio test -e native`: frame/CRC, serial parser, status_json, registry)
+- [x] GitHub Actions CI (`.github/workflows/ci.yml`): pytest на windows-latest / Python 3.12 + job `firmware` (native-тесты, сборка gateway/node на ubuntu-latest)
 - [x] `tools/provision.py` (CH343 reset, nodeid, nodes)
 - [x] `tools/set_wifi.py` (скрытый ввод пароля)
 - [x] README, HANDOFF, RELEASE_NOTES v2.0.0 / v2.1.0

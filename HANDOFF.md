@@ -1,4 +1,4 @@
-# LED Hub — handoff (2026-12-22, 2.7.2: security-аудит)
+# LED Hub — handoff (2026-12-30: рефакторинг прошивки, 2.7.2)
 
 Этот файл — точка входа для нового чата. Сначала прочитать его и `TODO.md`,
 затем `git log --oneline -8 && git status --short`.
@@ -40,9 +40,11 @@
 
 ## Прошивка (`firmware/src`)
 
+- **Структура (после рефакторинга 30.12.2026):** `main.cpp` (~210 строк: Arduino `setup/loop`, очередь ESP-NOW, UART-буфер, кнопка, LED); `app/common.*` (общие `g_link/g_registry/g_prefs/g_seq/g_baud/g_espNowKey`, помощники); `gateway/gateway.*` (Wi-Fi AP/STA, web-секреты/маршрутизация/gateway-serial/OTA узлов); `node/node.*` (BLE-ленты, applyLocal, node-serial/OTA, скан каналов); `security/wifi_pass.*` (шифрование Wi-Fi пароля в NVS); `proto/frame.*`, `proto/serial_proto.*` (чистый парсер), `proto/status_json.*`; `net/espnow_link.*`, `net/registry.*` (без Arduino, `nowMs` параметром); `led/lednetwf.*`, `web/web_server.*`. Подробнее — `docs/ARCHITECTURE.md`, протоколы — `docs/PROTOCOL.md`.
+- **Host-тесты прошивки:** `firmware/test/test_host/` (Unity, `pio test -e native`, 22 теста: frame/CRC, serial parser, status_json, registry). Нужен системный g++ (WSL/Ubuntu/CI; на Windows — MSYS2). В CI job `firmware`: native-тесты + `pio run -e gateway` + `pio run -e node` (кэш `~/.platformio`).
 - PlatformIO pioarduino `61.04.00` (Arduino core 4.0.0 / IDF 6.1), NimBLE 2.6,
   `partitions_16mb.csv`; env `gateway` (USB+SoftAP+ESP-NOW+HTTP, без BLE) и
-  `node` (BLE-ленты+ESP-NOW, без web).
+  `node` (BLE-ленты+ESP-NOW, без web); общие настройки ESP32 — в каждом env, чтобы `[env:native]` их не наследовал.
 - Сборка 2.7.2: gateway и node собираются PlatformIO (pioarduino 61.04.00); на железе (2.5.10) проверены OTA узла и возврат ONLINE после перезагрузки. 2026-12-22 платы прошиты по USB на 2.7.2: COM5 — gateway (MAC `3C:0F:02:D6:6E:24`), COM7 — node 1 (MAC `1C:DB:D4:78:F3:64`); NVS, Wi-Fi и node id=1 сохранены.
 - AP шлюза: `ensureAp()` сверяет фактический `WiFi.softAPSSID()` с `WEB_AP_SSID`; исправлено, что после `WiFi.mode(WIFI_AP_STA)` мог остаться стандартный `ESP_XXXXXX` вместо `LED-Hub`.
 - STA: `WiFi.mode(WIFI_AP_STA)`, `WiFi.begin` из NVS; узлы при потере мастера
@@ -121,10 +123,12 @@
 - **Трей:** окно сворачивается в системный трей (иконка-кольцо), меню
   «Открыть»/«Выход», двойной клик возвращает окно; в offscreen не создаётся.
 - **PyInstaller:** `run_ledhub.py` + `LED_Hub.spec` (onedir, PySide6, Vosk
-  DLL), `build_exe.bat`; модель внешняя. Тесты — **703 зелёных**, включая
-  offscreen Qt, вкладку устройств, трей, блокировку второго экземпляра,
-  выбор реальных лент для встроенных Night/PIR и пробелы в SSID/пароле.
-  В `.github/workflows/ci.yml` добавлен CI: pytest на windows-latest / Python 3.12.
+  DLL), `build_exe.bat`; модель внешняя. Тесты — **705 зелёных** (pytest),
+  включая offscreen Qt, вкладку устройств, трей, блокировку второго экземпляра,
+  выбор реальных лент для встроенных Night/PIR и пробелы в SSID/пароле;
+  плюс **22 host-теста прошивки** (`pio test -e native`).
+  В `.github/workflows/ci.yml`: job `pytest` (windows-latest / Python 3.12) и job `firmware`
+  (ubuntu-latest: native-тесты, сборка gateway/node).
 - **Голос/все ленты:** при известных слотах `set_power/set_color/set_brightness`
   с целью 0 шлют одну broadcast-команду (`on`/`off`, `rgb R G B`, `bri N`) вместо
   послотных `node N S …`; локальные состояния всех слотов обновляются. Шлюз
@@ -144,20 +148,7 @@
   выбор реальных лент для встроенных Night/PIR; старые конфиги Night/PIR
   работают по прежнему `target`. Платы на стенде прошиты 2.7.2: COM5 — gateway, COM7 — node 1.
 - **v2.7.2** — текущий релиз (тег `v2.7.2`), GitHub Release с ассетами `ledhub-2.7.2-windows-x64.zip`, `ledhub-2.7.2-gateway.zip`, `ledhub-2.7.2-node.zip` и `vosk-model-small-ru-0.22.zip`; security-аудит: OTA SHA-256, фильтр ESP-NOW, веб-токен в заголовке `X-LEDHub-Token` (query больше не принимается), шифрование Wi-Fi пароля в NVS, атомарный конфиг с `.bak`.
-- **v2.7.1** — предыдущий релиз (тег `v2.7.1`), GitHub Release с ассетами `ledhub-2.7.1-windows-x64.zip`, `ledhub-2.7.1-gateway.zip`, `ledhub-2.7.1-node.zip` и `vosk-model-small-ru-0.22.zip`; главное — выбор реальных лент для встроенных Night/PIR и совместимость со старыми конфигами.
-- **v2.7.0** — предыдущий релиз (коммит `8a9ae0b`), GitHub Release с ассетами
-  `ledhub-2.7.0-windows-x64.zip`, `ledhub-2.7.0-gateway.zip`,
-  `ledhub-2.7.0-node.zip` и `vosk-model-small-ru-0.22.zip`.
-- **v2.6.0** — тег на `main`, GitHub Release с ассетами
-  `ledhub-2.6.0-{gateway,node}.zip` (SHA-256 в релиз-нотах):
-  https://github.com/Immorphix/esp32-led-hub/releases/tag/v2.6.0
-- **v2.2.0** — тег на `main`, GitHub Release с ассетами
-  `ledhub-2.2.0-{gateway,node}.zip` (SHA-256 в релиз-нотах):
-  https://github.com/Immorphix/esp32-led-hub/releases/tag/v2.2.0
-- **v2.1.0** — тег `v2.1.0` (коммит `cbb008f`), GitHub Release опубликован
-  2026-12-08 с ассетами `ledhub-2.1.0-{gateway,node}.zip` (SHA-256 в
-  релиз-нотах). Архивы есть только в GitHub Releases, локальных копий нет.
-- v2.0.0 — тег `eca49f7`, GitHub Release с gateway/node zip.
+- История прошлых релизов (v2.7.1, v2.7.0, v2.6.0, v2.2.0, v2.1.0, v2.0.0) и архив выполненных задач — `docs/HISTORY.md`.
 - `README.md` — под 2.7.2: прошивка, provision, set_wifi, поиск IP,
   веб-мастер (WebSocket `/ws`, OTA, ESP-NOW и NVS-секреты), дубли/BLE-арбитраж,
   Qt-голос/анимации/устройства, сценарии и сборка `.exe`.

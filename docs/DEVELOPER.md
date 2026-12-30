@@ -121,6 +121,15 @@ pio run -e gateway
 pio run -e node
 ```
 
+Host-тесты чистой логики прошивки (без железа, нужен системный g++ — WSL/Ubuntu/CI или MSYS2 на Windows):
+
+```powershell
+cd firmware
+pio test -e native
+```
+
+В CI (`.github/workflows/ci.yml`) job `firmware` на `ubuntu-latest` запускает `pio test -e native`, `pio run -e gateway` и `pio run -e node`.
+
 Прошивка через esptool (надёжнее, чем `pio upload` на 460800 — он может зависнуть):
 
 ```powershell
@@ -336,11 +345,20 @@ ledhub/                 Python-ядро и Qt-оболочка
   voice/                NLU (nlu.py), Vosk-worker (recognition.py), model_manager.py
   ui/qt/                PySide6-окно, вкладки, голос и QTimer-анимации, model_download_dialog.py
 firmware/src/           прошивка gateway/node (PlatformIO)
-  proto/ net/ led/ web/
-docs/                   DEVELOPER.md, SPEECH_MODELS.md
+  main.cpp              общий рантайм setup/loop, очередь кадров, UART, кнопка, LED
+  app/                  общие объекты и помощники (common.h/cpp)
+  gateway/              роль шлюза: Wi-Fi AP/STA, веб-мастер, маршрутизация, OTA узлов
+  node/                 роль узла: BLE-ленты, applyLocal, node-OTA, скан каналов
+  security/             шифрование Wi-Fi пароля в NVS (wifi_pass)
+  proto/                frame (ESP-NOW кадры/CRC), serial_proto (парсер UART), status_json
+  net/                  espnow_link, registry (таблица узлов, seq/таймауты)
+  led/                  lednetwf (BLE-ленты, только узел)
+  web/                  web_server, web_page (только шлюз)
+firmware/test/test_host/ host-тесты прошивки (Unity, env:native; 22 теста)
+docs/                   PROTOCOL.md, ARCHITECTURE.md, DEVELOPER.md, HISTORY.md, SPEECH_MODELS.md, SIGNING.md
 packaging/              тексты архивов (README_START, README_FLASH, THIRD_PARTY_NOTICES)
-tools/                  provision.py, set_wifi.py, download_vosk_model.py, make_release.py, verify_release.py
-tests/                  696 тестов (pytest), включая offscreen Qt, устройства, сценарии, загрузку модели, роль портов, упаковку релиза и встроенные Night/PIR targets
+tools/                  provision.py, set_wifi.py, download_vosk_model.py, make_release.py, verify_release.py, gen_protocol_manifest.py
+tests/                  705 тестов (pytest), включая offscreen Qt, устройства, сценарии, загрузку модели, роль портов, упаковку релиза, встроенные Night/PIR targets и синхронность protocol_manifest.json
 run_ledhub.py           точка входа для PyInstaller
 LED_Hub.spec            onedir-сборка Qt + Vosk
 ```
@@ -361,8 +379,7 @@ LED_Hub.spec            onedir-сборка Qt + Vosk
   `node N mac 3 <mac>` / `mac clear 3`.
 
 - ESP-NOW по умолчанию без шифрования; включается общим ключом `espnow key` (см. «Шифрование ESP-NOW»); живой обмен с включённым шифрованием на стенде ещё не проверялся.
-- Пароль Wi-Fi хранится в NVS шлюза **открытым текстом**; NVS-шифрование
-  не включено.
+- Пароль Wi-Fi хранится в NVS шлюза зашифрованным (`wifi_pass_enc`: SHA-256-CTR + тег, ключ из MAC платы); это защита от простого дампа NVS, не полноценное flash/NVS-шифрование. Старый открытый ключ `wifi_pass` мигрирует при старте.
 - Голос: в архив приложения модель Vosk не входит; нужен интернет для скачивания кнопкой или ручной путь/`LEDHUB_VOSK_MODEL`; альтернативные движки (GigaAM, Whisper) требуют отдельной интеграции.
 - BLE-скан видит только рекламирующиеся ленты; уже подключённые не находятся.
 - Строка `[STATUS]` шлюза печатает узлы под видом лент; приложение берёт
