@@ -1,0 +1,42 @@
+{
+ "cmd_kinds": {
+  "Bright": 3,
+  "Cct": 4,
+  "Ping": 9,
+  "Power": 1,
+  "Rgb": 2,
+  "Scan": 5
+ },
+ "espnow_max_nodes": 8,
+ "frame": {
+  "crc16_ccitt_check_123456789": 10673,
+  "crc_size": 2,
+  "header_size": 6,
+  "max_payload": 64
+ },
+ "fw_version": "2.7.2",
+ "msg_types": {
+  "Ack": 4,
+  "BleDevice": 7,
+  "Command": 3,
+  "Event": 6,
+  "Hello": 1,
+  "HelloAck": 2,
+  "OtaAck": 12,
+  "OtaBegin": 9,
+  "OtaData": 10,
+  "OtaEnd": 11,
+  "SetStripMac": 8,
+  "Status": 5
+ },
+ "payload_sizes": {
+  "BleDevicePayload": 31,
+  "CommandPayload": 7,
+  "OtaBeginPayload": 36,
+  "SetMacPayload": 7,
+  "StatusPayload": 52,
+  "WireStrip": 12
+ },
+ "proto_version": 4,
+ "strip_count": 4
+}

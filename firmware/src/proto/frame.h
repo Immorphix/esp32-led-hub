@@ -89,6 +89,7 @@ struct OtaBeginPayload {
 // 48 байт только ленты; полный payload — 52 байта.
 constexpr size_t STATUS_STRIPS_SIZE = sizeof(WireStrip) * STRIP_COUNT;
 constexpr size_t STATUS_PAYLOAD_SIZE = sizeof(StatusPayload);
+static_assert(sizeof(CommandPayload) == 7, "CommandPayload layout changed: bump PROTO_VERSION");
 static_assert(sizeof(WireStrip) == 12, "WireStrip layout changed: bump PROTO_VERSION");
 static_assert(sizeof(StatusPayload) == 52, "StatusPayload layout changed: bump PROTO_VERSION");
 static_assert(sizeof(BleDevicePayload) == 31, "BleDevicePayload layout changed");
