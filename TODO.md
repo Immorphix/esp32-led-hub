@@ -93,7 +93,7 @@
 
 ## Тесты и инфра
 
-- [x] `pytest`: 701 passed (включая offscreen Qt, fake Vosk backend, вкладку устройств, сценарии, выбор лент Night/PIR и пробелы в SSID/пароле)
+- [x] `pytest`: 703 passed (включая offscreen Qt, fake Vosk backend, вкладку устройств, сценарии, выбор лент Night/PIR и пробелы в SSID/пароле)
 - [x] GitHub Actions CI (`.github/workflows/ci.yml`): pytest на windows-latest / Python 3.12
 - [x] `tools/provision.py` (CH343 reset, nodeid, nodes)
 - [x] `tools/set_wifi.py` (скрытый ввод пароля)

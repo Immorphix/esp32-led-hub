@@ -66,7 +66,8 @@ def main() -> int:
         # Пробелы в SSID/пароле не тримятся: они могут быть частью значения.
         ssid = args.ssid or input("SSID 2.4 ГГц: ")
         password = getpass.getpass("Пароль Wi-Fi (не отображается): ")
-        if not ssid or not password:
+        # Пробелы по краям значения сохраняем, но ввод из одних пробелов — ошибка.
+        if not ssid.strip() or not password:
             print("SSID и пароль обязательны")
             return 1
 

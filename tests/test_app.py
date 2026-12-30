@@ -28,6 +28,18 @@ def test_power_commands():
     assert app.strips[0].power is False
 
 
+def test_legacy_all_strips_color_and_brightness_use_strip_prefixes():
+    app, sender = make_app()
+    app.set_color(0, (1, 2, 3))
+    app.set_brightness(0, 40)
+    assert sender.commands == [
+        "1 rgb 1 2 3",
+        "2 rgb 1 2 3",
+        "1 bri 40",
+        "2 bri 40",
+    ]
+
+
 def test_color_sends_base_rgb():
     app, sender = make_app()
     app.strips[1] = app.strips[1].with_bright(50)

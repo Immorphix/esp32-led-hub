@@ -75,3 +75,13 @@ def test_empty_ssid_sends_nothing(monkeypatch, wifi_env):
     assert sw.main() == 1
     assert sent == []
     assert serial.closed is True
+
+
+def test_spaces_only_ssid_is_rejected(monkeypatch, wifi_env):
+    sent, serial = wifi_env
+    monkeypatch.setattr("builtins.input", lambda _prompt="": "   ")
+    monkeypatch.setattr(sw.getpass, "getpass", lambda _prompt="": "secret")
+
+    assert sw.main() == 1
+    assert sent == []
+    assert serial.closed is True
