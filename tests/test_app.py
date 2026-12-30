@@ -186,16 +186,32 @@ def test_strip_target_commands():
     ]
 
 
-def test_all_strips_use_every_slot():
+def test_all_strips_use_broadcast_command():
     app, sender = make_app()
     app.update_nodes(sample_nodes())
     app.set_power(0, False)
-    assert sender.commands == [
-        "node 1 1 off",
-        "node 1 2 off",
-        "node 2 1 off",
-        "node 2 2 off",
-    ]
+    # Одна общая команда шлюзу (broadcast всем узлам) вместо четырёх послотных.
+    assert sender.commands == ["off"]
+    assert all(slot.power is False for slot in app.slots)
+    assert all(state.power is False for state in app.strips)
+
+
+def test_all_strips_broadcast_color_and_brightness():
+    app, sender = make_app()
+    app.update_nodes(sample_nodes())
+    app.set_color(0, (1, 2, 3))
+    app.set_brightness(0, 55)
+    assert sender.commands == ["rgb 1 2 3", "bri 55"]
+    assert all((slot.rgb, slot.bright) == ((1, 2, 3), 55) for slot in app.slots)
+
+
+def test_voice_all_strips_uses_broadcast_commands():
+    app, sender = make_app()
+    app.update_nodes(sample_nodes())
+    cmd = nlu.parse_command("включи всё синим", ["зал", "кухня"])
+    assert app.apply_voice(cmd) is True
+    assert sender.commands == ["on", "rgb 0 0 255"]
+    assert all(slot.power is True and slot.rgb == (0, 0, 255) for slot in app.slots)
 
 
 def test_update_nodes_restores_target_by_mac():
@@ -248,12 +264,8 @@ def test_update_nodes_four_strips_per_node():
     ]
     assert app.target_prefix(4) == "node 1 4 "
     app.set_power(0, True)
-    assert sender.commands == [
-        "node 1 1 on",
-        "node 1 2 on",
-        "node 1 3 on",
-        "node 1 4 on",
-    ]
+    assert sender.commands == ["on"]
+    assert all(slot.power is True for slot in app.slots)
 
 
 def test_snapshot_keeps_all_four_strip_states():

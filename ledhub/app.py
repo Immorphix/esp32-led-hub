@@ -90,7 +90,17 @@ class LedHubApp:
     def prefix(target: int) -> str:
         return "" if target == 0 else f"{target} "
 
+    def _update_all_slots(self, update) -> None:
+        for index in self._targets(0):
+            self._store_state(index, update(self.slot_state(index)))
+
     def set_power(self, target: int, on: bool) -> bool:
+        command = "on" if on else "off"
+        if target == 0 and self.slots:
+            # Одна широковещательная команда шлюзу вместо команды каждой ленте:
+            # шлюз рассылает её всем online-узлам, узел применяет ко всем лентам.
+            self._update_all_slots(lambda state: state.with_power(on))
+            return self.sender.send(command)
         ok = True
         for index in self._targets(target):
             state = self.slot_state(index).with_power(on)
@@ -100,6 +110,9 @@ class LedHubApp:
         return ok
 
     def set_color(self, target: int, rgb: RGB) -> bool:
+        if target == 0 and self.slots:
+            self._update_all_slots(lambda state: state.with_rgb(rgb))
+            return self.sender.send(f"rgb {rgb[0]} {rgb[1]} {rgb[2]}")
         ok = True
         for index in self._targets(target):
             state = self.slot_state(index).with_rgb(rgb)
@@ -110,6 +123,9 @@ class LedHubApp:
 
     def set_brightness(self, target: int, value: int) -> bool:
         value = max(0, min(100, int(value)))
+        if target == 0 and self.slots:
+            self._update_all_slots(lambda state: state.with_bright(value))
+            return self.sender.send(f"bri {value}")
         ok = True
         for index in self._targets(target):
             state = self.slot_state(index).with_bright(value)
