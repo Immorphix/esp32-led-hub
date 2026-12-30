@@ -19,7 +19,8 @@
 - [x] Протокольный манифест/генератор констант: `tools/gen_protocol_manifest.py` → `docs/protocol_manifest.json` (FW_VERSION, PROTO_VERSION, STRIP_COUNT, лимит узлов, размеры кадра/payload, enum'ы), тест `tests/test_protocol_manifest.py` ловит рассинхрон, `static_assert(sizeof(CommandPayload)==7)` в `frame.h`
 - [x] Web API: разбор query `/api/cmd` вынесен в `web/web_query.*` (`parse_cmd_query`, `parse_long`), `web_server.cpp` использует его; тесты в `firmware/test/test_web_query/`
 - [x] All-in-one прошивка (`ROLE_ALLINONE`, env `allinone`): одна плата ESP32-S3 = шлюз (Wi-Fi AP/STA, веб, ESP-NOW) + локальный узел (BLE-ленты, `nodeLocal*` API); локальный узел в registry с синтетическим MAC, маршрутизация `node <id>`/локальные слоты, `scan`/`mac`/`nodeid`/`baud` локально; self-OTA через `NodeOtaReceiver` из `/node.ota`; кнопка/LED локальные; сборка `pio run -e allinone` — SUCCESS
-- [ ] Живой тест all-in-one на плате: Wi-Fi AP+STA + BLE-ленты + ESP-NOW одновременно, канал роутера, 4 ленты, self-OTA, внешний узел, heap/стабильность
+- [x] Базовый живой тест all-in-one (COM5, 2.8.0, 30.12.2026): прошивка/загрузка, Wi-Fi AP+STA (hata → 192.168.0.226, ch 11) + NimBLE 4 conn + ESP-NOW одновременно; локальный узел id=1 (BLE 2/4, MAC `e4:98:bb:79:65:17`, `e4:98:bb:3d:af:aa`; reconnect после сброса ~20 с из-за сниженного BLE-скана), внешний узел COM7 виден как node 2; `/api/state`/`/api/cmd` (local RGB/bri/on, 403 без токена), self-OTA `/api/ota` + `/api/ota/start?node=1` (1.35 МБ, перезагрузка, Wi-Fi/NVS/ленты сохранились), локальные `node 1 1 bri/rgb` через BLE — OK
+- [ ] Живой тест остального: 4 BLE-ленты, шифрованный ESP-NOW, смена канала роутера, P3 (SSID/пароль с пробелом)
 - [x] Релиз v2.8.0: exe (PyInstaller), ассеты app/gateway/node/allinone/model, verify_release, тег и GitHub Release
 
 ## Ближайшее (P2 + протокол)
