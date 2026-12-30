@@ -18,7 +18,8 @@
 - [x] Host-тесты `lednetwf`: пакеты/checksum/MAC вынесены в `led/lednetwf_proto.*`; тесты в `firmware/test/test_lednetwf/`
 - [x] Протокольный манифест/генератор констант: `tools/gen_protocol_manifest.py` → `docs/protocol_manifest.json` (FW_VERSION, PROTO_VERSION, STRIP_COUNT, лимит узлов, размеры кадра/payload, enum'ы), тест `tests/test_protocol_manifest.py` ловит рассинхрон, `static_assert(sizeof(CommandPayload)==7)` в `frame.h`
 - [x] Web API: разбор query `/api/cmd` вынесен в `web/web_query.*` (`parse_cmd_query`, `parse_long`), `web_server.cpp` использует его; тесты в `firmware/test/test_web_query/`
-- [ ] All-in-one прошивка: одна плата ESP32-S3 выполняет функции gateway + node (обсудить/спроектировать; ждём отчёт Еретика)
+- [x] All-in-one прошивка (`ROLE_ALLINONE`, env `allinone`): одна плата ESP32-S3 = шлюз (Wi-Fi AP/STA, веб, ESP-NOW) + локальный узел (BLE-ленты, `nodeLocal*` API); локальный узел в registry с синтетическим MAC, маршрутизация `node <id>`/локальные слоты, `scan`/`mac`/`nodeid`/`baud` локально; self-OTA через `NodeOtaReceiver` из `/node.ota`; кнопка/LED локальные; сборка `pio run -e allinone` — SUCCESS
+- [ ] Живой тест all-in-one на плате: Wi-Fi AP+STA + BLE-ленты + ESP-NOW одновременно, канал роутера, 4 ленты, self-OTA, внешний узел, heap/стабильность
 
 ## Ближайшее (P2 + протокол)
 
@@ -87,7 +88,8 @@
 ## Тесты и инфра
 
 - [x] `pytest`: 705 passed (включая offscreen Qt, fake Vosk backend, вкладку устройств, сценарии, выбор лент Night/PIR, пробелы в SSID/пароле и синхронность `protocol_manifest.json`)
-- [x] Host-тесты прошивки: **90 passed** (`pio test -e native`, 5 сьютов: `test_host` 22, `test_ota` 14, `test_wifi_pass` 20, `test_web_query`, `test_lednetwf`)
+- [x] Host-тесты прошивки: **91 passed** (`pio test -e native`, 5 сьютов: `test_host` 22, `test_ota` 15, `test_wifi_pass` 20, `test_web_query`, `test_lednetwf`)
+- [x] Сборка всех env: `gateway`, `node`, `allinone` — PlatformIO SUCCESS
 - [x] GitHub Actions CI (`.github/workflows/ci.yml`): pytest на windows-latest / Python 3.12 + job `firmware` (native-тесты, сборка gateway/node на ubuntu-latest)
 - [x] `tools/provision.py` (CH343 reset, nodeid, nodes)
 - [x] `tools/set_wifi.py` (скрытый ввод пароля)

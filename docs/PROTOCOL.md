@@ -472,3 +472,14 @@ pio test -e native
 ```
 
 Дополнительно константы протокола (`PROTO_VERSION`, `STRIP_COUNT`, лимит узлов, размеры кадра/payload, enum'ы) сверяются с `docs/protocol_manifest.json`: `python tools/gen_protocol_manifest.py --check` (этот же тест входит в pytest — `tests/test_protocol_manifest.py`).
+
+---
+
+## 7. Режим all-in-one (`ROLE_ALLINONE`)
+
+Один бинарь (`pio run -e allinone`) объединяет шлюз и локальный узел на одной плате:
+
+- Локальный узел имеет `id = node_id` из NVS (по умолчанию 1; меняется `nodeid N`), синтетический MAC `02:4C:45:44:48:55` и 4 локальные BLE-ленты. В JSON статуса он выглядит как обычный узел `nodes[]` (и попадает в `strips[]` для id 1..4, если id ≤ 4).
+- UART: `node <id> ...` → локально при `id == local_id`, иначе ESP-NOW; без префикса `on/off/rgb/bri` → локальные ленты + все online внешние узлы; числовой префикс `1..4` без `node` → локальный слот; `scan` → локальный BLE-скан (+ внешние узлы); `node <local> mac S <mac>` / `node <local> mac clear S` → локальные MAC; `nodeid N`, `baud N`, `mode` обрабатываются локально; `wifi/web/espnow` — как у шлюза.
+- HTTP: `/api/cmd` с `node=<local_id>` или `node=all` применяет команды локально; `/api/ota` + `/api/ota/start?node=<local_id>` — self-OTA локальной платы (образ из `/node.ota`, SHA-256, reboot через ~1.5 с); внешние узлы — по ESP-NOW. Self-OTA и OTA внешнего узла не запускаются одновременно.
+- Отличия от gateway-only: локальный узел всегда online в реестре, `node_mac_<local_id>` в NVS не сохраняется, `nodeid`/`baud`/`mode` не игнорируются; кнопка управляет локальными лентами, LED показывает online локальных лент.

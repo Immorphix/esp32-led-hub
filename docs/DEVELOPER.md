@@ -119,6 +119,7 @@ python -m pip install platformio
 cd firmware
 pio run -e gateway
 pio run -e node
+pio run -e allinone   # всё-в-одном: шлюз + локальный узел с BLE-лентами
 ```
 
 Host-тесты чистой логики прошивки (без железа, нужен системный g++ — WSL/Ubuntu/CI или MSYS2 на Windows):
@@ -344,11 +345,11 @@ ledhub/                 Python-ядро и Qt-оболочка
   domain/               StripState, сцены, кадры анимаций
   voice/                NLU (nlu.py), Vosk-worker (recognition.py), model_manager.py
   ui/qt/                PySide6-окно, вкладки, голос и QTimer-анимации, model_download_dialog.py
-firmware/src/           прошивка gateway/node (PlatformIO)
+firmware/src/           прошивка gateway/node/allinone (PlatformIO)
   main.cpp              общий рантайм setup/loop, очередь кадров, UART, кнопка, LED
   app/                  общие объекты и помощники (common.h/cpp)
-  gateway/              роль шлюза: Wi-Fi AP/STA, веб-мастер, маршрутизация, OTA узлов
-  node/                 роль узла: BLE-ленты, applyLocal, node-OTA, скан каналов
+  gateway/              роль шлюза: Wi-Fi AP/STA, веб-мастер, маршрутизация, OTA узлов (и self-OTA в allinone)
+  node/                 роль узла: BLE-ленты, applyLocal, node-OTA, скан каналов; локальный API для allinone
   security/             шифрование Wi-Fi пароля в NVS (wifi_pass + чистый wifi_pass_core)
   ota/                  чистые OTA state machine (gateway_ota, node_ota)
   proto/                frame (ESP-NOW кадры/CRC), serial_proto (парсер UART), status_json
@@ -381,6 +382,7 @@ LED_Hub.spec            onedir-сборка Qt + Vosk
 
 - ESP-NOW по умолчанию без шифрования; включается общим ключом `espnow key` (см. «Шифрование ESP-NOW»); живой обмен с включённым шифрованием на стенде ещё не проверялся.
 - Пароль Wi-Fi хранится в NVS шлюза зашифрованным (`wifi_pass_enc`: SHA-256-CTR + тег, ключ из MAC платы); это защита от простого дампа NVS, не полноценное flash/NVS-шифрование. Старый открытый ключ `wifi_pass` мигрирует при старте.
+- **All-in-one (`ROLE_ALLINONE`, env `allinone`)**: шлюз и локальный узел BLE-лент на одной плате; собирается PlatformIO, host-тесты общие. На живом железе ещё не проверялся (Wi-Fi AP+STA + NimBLE 4 ленты + ESP-NOW + self-OTA на одном радио) — при отвалах BLE/каналов смотреть heap/радио-сосуществование.
 - Голос: в архив приложения модель Vosk не входит; нужен интернет для скачивания кнопкой или ручной путь/`LEDHUB_VOSK_MODEL`; альтернативные движки (GigaAM, Whisper) требуют отдельной интеграции.
 - BLE-скан видит только рекламирующиеся ленты; уже подключённые не находятся.
 - Строка `[STATUS]` шлюза печатает узлы под видом лент; приложение берёт

@@ -549,6 +549,22 @@ void test_node_ota_end_size_mismatch_and_finish_failures() {
     TEST_ASSERT_EQUAL_UINT8(1, receiver.handleEnd(makeOtaEnd(22), 400).status);
 }
 
+void test_node_ota_abort_clears_state() {
+    FakeBackend backend;
+    NodeOtaReceiver receiver(backend);
+    const uint8_t bytes[2] = {1, 2};
+    TEST_ASSERT_EQUAL_UINT8(0, receiver.handleBegin(makeOtaBegin(1, 4), 0));
+    TEST_ASSERT_EQUAL_UINT8(0, receiver.handleData(makeOtaData(2, bytes, 2)));
+    TEST_ASSERT_TRUE(receiver.active());
+    receiver.abort();
+    TEST_ASSERT_FALSE(receiver.active());
+    TEST_ASSERT_FALSE(receiver.endAcked());
+    TEST_ASSERT_EQUAL_UINT32(0, receiver.written());
+    TEST_ASSERT_EQUAL_HEX16(0, receiver.nextSeq());
+    TEST_ASSERT_EQUAL_UINT8(1, receiver.handleData(makeOtaData(3, bytes, 2)));
+    TEST_ASSERT_EQUAL_UINT8(1, receiver.handleEnd(makeOtaEnd(4), 100).status);
+}
+
 void test_node_ota_seq_wrap() {
     FakeBackend backend;
     NodeOtaReceiver receiver(backend);
@@ -585,6 +601,7 @@ int main(int argc, char** argv) {
     RUN_TEST(test_node_ota_data_before_begin_duplicates_and_bad_data);
     RUN_TEST(test_node_ota_write_failure_aborts);
     RUN_TEST(test_node_ota_end_size_mismatch_and_finish_failures);
+    RUN_TEST(test_node_ota_abort_clears_state);
     RUN_TEST(test_node_ota_seq_wrap);
     return UNITY_END();
 }

@@ -2,7 +2,7 @@
 
 ## Прошивка (`firmware/src`)
 
-PlatformIO собирает две роли из одного дерева: `gateway` (USB + SoftAP/STA + ESP-NOW + HTTP, без BLE) и `node` (BLE-ленты + ESP-NOW, без web). Общий код и роли разнесены по каталогам, `platformio.ini` исключает лишнее фильтрами (`gateway` — `led/`, `node/`; `node` — `web/`, `gateway/`).
+PlatformIO собирает три роли из одного дерева: `gateway` (USB + SoftAP/STA + ESP-NOW + HTTP, без BLE), `node` (BLE-ленты + ESP-NOW, без web) и `allinone` (всё вместе на одной плате: шлюз + локальный узел с BLE-лентами). Общий код и роли разнесены по каталогам, `platformio.ini` исключает лишнее фильтрами (`gateway` — `led/`, `node/`; `node` — `web/`, `gateway/`; `allinone` собирает всё).
 
 | Модуль | Назначение |
 |---|---|
@@ -22,6 +22,17 @@ PlatformIO собирает две роли из одного дерева: `gat
 
 Поток данных: UART команда → `parse_serial_line()` → `gatewayHandleSerial()`/`nodeHandleSerial()`. У шлюза команда превращается в ESP-NOW кадр (`make_command`, ACK + ретраи) и уходит узлу(ам); узел применяет её (`applyLocal`) и шлёт `Status` обратно. Входящие кадры обеих ролей складываются в очередь (`enqueueFrame`) и разбираются в `loop()` через `gatewayHandleFrame()`/`nodeHandleFrame()`.
 
+## Режим all-in-one (`ROLE_ALLINONE`, env `allinone`)
+
+Один ESP32-S3 выполняет функции шлюза и локального узла:
+
+- В `config.h` роль `ROLE_ALLINONE` включает макросы `LEDHUB_GATEWAY` и `LEDHUB_NODE`; `gateway.cpp` и `node.cpp` компилируются вместе, `main.cpp` вызывает `gatewaySetup()` (внутри неё — `nodeLocalBegin()`), `nodeLocalLoop()` + `gatewayLoop()`.
+- Локальный узел: `node_id` из NVS (по умолчанию 1) регистрируется в `NodeRegistry` с синтетическим MAC `02:4C:45:44:48:55` до загрузки внешних `node_mac_*`; `nodeLocalSyncRegistry()` каждый цикл обновляет его `StatusPayload` из `LedNetWf` (ленты, BLE, MAC, uptime). Для приложения/веба/JSON это обычный узел с 4 лентами; внешние узлы занимают свободные id (при конфликте registry выдаёт следующий свободный id).
+- Маршрутизация команд: `node <id> ...` → локально при `id == nodeLocalId()`, иначе ESP-NOW; без префикса (`on/rgb/bri`) → локальные ленты + все online внешние узлы; числовой префикс `1..4` без `node` → локальный слот (не legacy-узел); `scan` → локальный BLE-скан + внешние узлы; `node <local> mac S <mac>` / `mac clear` → локальный `LedNetWf`; `nodeid N`, `baud N`, `mode` обрабатываются локально; `wifi/web/espnow` — как у шлюза.
+- Кнопка: короткое нажатие переключает локальные ленты, долгое — переподключает BLE; статусный LED показывает число online локальных лент.
+- Self-OTA: `/api/ota` грузит образ в SPIFFS `/node.ota`, `/api/ota/start?node=<local_id>` запускает прошивку локальной платы в следующий OTA-раздел через `NodeOtaReceiver` (по 8×64 байта за цикл, SHA-256, reboot через 1.5 с); внешние узлы обновляются по ESP-NOW как раньше; self- и external-OTA взаимоисключающие (один `/node.ota`).
+- Радио: Wi-Fi AP+STA + NimBLE (4 соединения) + ESP-NOW делят один чип; ESP-NOW peer идёт через `WIFI_IF_AP`, канал следует за Wi-Fi; внешние узлы сканируют 1..11. Требует живой проверки на плате (нагрузка радио/heap, канал роутера, 4 BLE-ленты).
+
 ## Host-тесты прошивки
 
 `firmware/test/` — пять Unity-сьютов на `[env:native]` (PlatformIO), собирают только чистые модули:
@@ -31,11 +42,12 @@ PlatformIO собирает две роли из одного дерева: `gat
 - `test_web_query/` — `web/web_query.cpp`: все действия/ошибки/приоритеты/clamp разбора `/api/cmd`;
 - `test_lednetwf/` — `led/lednetwf_proto.cpp`: точные пакеты power/color alt/legacy, checksum, scale, MAC.
 
-Всего 90 тестов.
+Всего 91 тест.
 
 ```powershell
 cd firmware
 pio test -e native
+pio run -e allinone   # сборка единой прошивки (gateway + локальный node)
 ```
 
 Native-платформа использует системный GCC (на Windows — MSYS2/MinGW, в WSL/CI — системный `g++`). В `.github/workflows/ci.yml` job `firmware` на `ubuntu-latest` запускает `pio test -e native`, затем `pio run -e gateway` и `pio run -e node`.
