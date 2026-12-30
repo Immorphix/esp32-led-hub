@@ -360,7 +360,7 @@ firmware/test/test_*/   host-тесты прошивки (Unity, env:native; 5 �
 docs/                   PROTOCOL.md, ARCHITECTURE.md, DEVELOPER.md, HISTORY.md, SPEECH_MODELS.md, SIGNING.md
 packaging/              тексты архивов (README_START, README_FLASH, THIRD_PARTY_NOTICES)
 tools/                  provision.py, set_wifi.py, download_vosk_model.py, make_release.py, verify_release.py, gen_protocol_manifest.py
-tests/                  705 тестов (pytest), включая offscreen Qt, устройства, сценарии, загрузку модели, роль портов, упаковку релиза, встроенные Night/PIR targets и синхронность protocol_manifest.json
+tests/                  709 тестов (pytest), включая offscreen Qt, устройства, сценарии, загрузку модели, роль портов, упаковку релиза, встроенные Night/PIR targets, синхронность protocol_manifest.json и авто-добавление устройства из списка активных
 run_ledhub.py           точка входа для PyInstaller
 LED_Hub.spec            onedir-сборка Qt + Vosk
 ```

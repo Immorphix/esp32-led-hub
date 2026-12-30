@@ -51,7 +51,8 @@ class DevicesTab(QWidget):
         layout.addWidget(self._build_service())
 
         hint = QLabel(
-            "MAC ленты: выберите строку в таблице и привяжите найденный MAC; вручную — "
+            "«Добавить устройство»: выберите найденную ленту в списке «Активные устройства» — "
+            "MAC ленты автоматически запишется в первый свободный слот. Вручную — "
             "node <id> mac <1..4> <mac>, очистка — node <id> mac clear <1..4>. "
             "«Сканировать BLE» ищет свободные ленты; уже подключённые могут не находиться."
         )
@@ -141,6 +142,19 @@ class DevicesTab(QWidget):
         self.scan_list.setMaximumHeight(130)
         self.scan_list.itemSelectionChanged.connect(self._update_assign_state)
         layout.addWidget(self.scan_list)
+
+        add_row = QHBoxLayout()
+        add_row.addWidget(QLabel("Активные устройства:"))
+        self.found_combo = QComboBox()
+        self.found_combo.setMinimumWidth(260)
+        self.found_combo.setToolTip("Найденные BLE-ленты; выбор автоматически запишет MAC в первый свободный слот.")
+        self.found_combo.activated.connect(self._add_selected_found)
+        add_row.addWidget(self.found_combo, 1)
+        self.add_device_button = QPushButton("Добавить устройство")
+        self.add_device_button.clicked.connect(self._on_add_device_clicked)
+        add_row.addWidget(self.add_device_button)
+        layout.addLayout(add_row)
+        self._sync_found_combo()
 
         row2 = QHBoxLayout()
         self.assign_button = QPushButton("Привязать MAC к выбранной ленте")
@@ -248,6 +262,7 @@ class DevicesTab(QWidget):
     def scan_ble(self) -> None:
         self._found.clear()
         self.scan_list.clear()
+        self._sync_found_combo()
         self.scan_status.setText("Сканирую BLE (3 с)…")
         if not self.link.send("scan"):
             self.scan_status.setText("Нет связи")
@@ -262,11 +277,28 @@ class DevicesTab(QWidget):
             item = self.scan_list.item(row)
             if item.data(Qt.ItemDataRole.UserRole) == mac:
                 item.setText(text)
-                return
-        item = QListWidgetItem(text)
-        item.setData(Qt.ItemDataRole.UserRole, mac)
-        self.scan_list.addItem(item)
+                break
+        else:
+            item = QListWidgetItem(text)
+            item.setData(Qt.ItemDataRole.UserRole, mac)
+            self.scan_list.addItem(item)
         self.scan_status.setText(f"Найдено лент: {len(self._found)}")
+        self._sync_found_combo()
+
+    def _sync_found_combo(self, select_mac: str | None = None) -> None:
+        if not hasattr(self, "found_combo"):
+            return
+        current = select_mac if select_mac is not None else self.found_combo.currentData()
+        self.found_combo.blockSignals(True)
+        self.found_combo.clear()
+        for mac in self._found:
+            self.found_combo.addItem(self._found_text(mac), mac)
+        if self.found_combo.count() == 0:
+            self.found_combo.addItem("Нет найденных устройств — нажмите «Сканировать BLE»", None)
+        else:
+            index = self.found_combo.findData(current)
+            self.found_combo.setCurrentIndex(index if index >= 0 else 0)
+        self.found_combo.blockSignals(False)
 
     def _found_text(self, mac: str) -> str:
         rssi, name = self._found[mac]
@@ -274,6 +306,59 @@ class DevicesTab(QWidget):
         if name:
             parts.append(name)
         return "  ".join(parts)
+
+    def _on_add_device_clicked(self) -> None:
+        if not self._found:
+            self.scan_ble()
+            self.scan_status.setText("Сканирую BLE (3 с)… выберите устройство в списке")
+            self.log("BLE-скан запущен: выберите найденное устройство в списке «Активные устройства»")
+            return
+        self.found_combo.showPopup()
+
+    def _add_selected_found(self, _index: int = -1) -> None:
+        mac = self.found_combo.currentData()
+        if not mac:
+            self.log("Сначала найдите устройство кнопкой «Сканировать BLE»")
+            return
+        self._add_device_mac(str(mac))
+
+    def _add_device_mac(self, mac: str) -> None:
+        mac = mac.strip().lower()
+        if not mac:
+            return
+        if not self.app.slots:
+            self.log("Нет данных о слотах — нажмите «Обновить устройства»")
+            self.refresh_devices()
+            return
+        for slot in self.app.slots:
+            if slot.mac == mac:
+                self.log(f"Устройство уже добавлено: узел {slot.node}, лента {slot.strip}")
+                return
+        free_index = next(
+            (index for index, slot in enumerate(self.app.slots) if not slot.mac),
+            None,
+        )
+        if free_index is None:
+            self.scan_status.setText("Нет свободных слотов")
+            self.log("Нет свободных слотов: очистите слот или привяжите MAC вручную")
+            return
+        slot = self.app.slots[free_index]
+        command = f"node {slot.node} mac {slot.strip} {mac}"
+        if not self.link.send(command):
+            self.log(f"Нет связи: {command}")
+            return
+        self.app.slots[free_index] = replace(slot, mac=mac, online=False)
+        self._render_table()
+        self._update_assign_state()
+        self.log(f"MAC: узел {slot.node}, лента {slot.strip} -> {mac} (добавлено устройство)")
+        self.scan_status.setText("Устройство добавлено; обновите таблицу")
+        QTimer.singleShot(2500, self.refresh_devices)
+        assigned = {item.mac for item in self.app.slots if item.mac}
+        for index in range(self.found_combo.count()):
+            candidate = self.found_combo.itemData(index)
+            if candidate and candidate not in assigned:
+                self.found_combo.setCurrentIndex(index)
+                break
 
     def update_status(self, data: dict) -> None:
         nodes = data.get("nodes")

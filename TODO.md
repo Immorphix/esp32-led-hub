@@ -87,7 +87,7 @@
 
 ## Тесты и инфра
 
-- [x] `pytest`: 705 passed (включая offscreen Qt, fake Vosk backend, вкладку устройств, сценарии, выбор лент Night/PIR, пробелы в SSID/пароле и синхронность `protocol_manifest.json`)
+- [x] `pytest`: 709 passed (включая offscreen Qt, fake Vosk backend, вкладку устройств, сценарии, выбор лент Night/PIR, пробелы в SSID/пароле, синхронность `protocol_manifest.json` и авто-добавление устройства из списка активных)
 - [x] Host-тесты прошивки: **91 passed** (`pio test -e native`, 5 сьютов: `test_host` 22, `test_ota` 15, `test_wifi_pass` 20, `test_web_query`, `test_lednetwf`)
 - [x] Сборка всех env: `gateway`, `node`, `allinone` — PlatformIO SUCCESS
 - [x] GitHub Actions CI (`.github/workflows/ci.yml`): pytest на windows-latest / Python 3.12 + job `firmware` (native-тесты, сборка gateway/node на ubuntu-latest)

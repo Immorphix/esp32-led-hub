@@ -128,6 +128,69 @@ def test_scan_dedup_and_commands(tab):
     assert link.commands[-1] == "node 1 mac clear 1"
 
 
+def test_add_device_button_scans_when_empty(tab):
+    widget, _app, link, _changes, logs = tab
+    widget.update_status(sample_status())
+    assert widget.found_combo.currentData() is None
+    widget.add_device_button.click()
+    assert link.commands[-1] == "scan"
+    assert "BLE-скан" in logs[-1]
+
+
+def test_add_device_from_active_list_auto_assigns_free_slot(tab):
+    widget, app, link, _changes, logs = tab
+    widget.update_status(sample_status())
+    widget.scan_ble()
+    widget.add_found("AA:BB:CC:DD:EE:03", -50, "LEDnet")
+    assert widget.found_combo.currentData() == "aa:bb:cc:dd:ee:03"
+    assert "-50" in widget.found_combo.currentText()
+
+    widget._add_selected_found()
+    assert link.commands[-1] == "node 1 mac 2 aa:bb:cc:dd:ee:03"
+    assert app.slots[1].mac == "aa:bb:cc:dd:ee:03"
+    assert "добавлено устройство" in logs[-1]
+
+    # Следующее устройство автоматически пишется в следующий свободный слот.
+    widget.add_found("AA:BB:CC:DD:EE:04", -60, "LEDnet")
+    widget.found_combo.setCurrentIndex(
+        widget.found_combo.findData("aa:bb:cc:dd:ee:04")
+    )
+    widget._add_selected_found()
+    assert link.commands[-1] == "node 2 mac 2 aa:bb:cc:dd:ee:04"
+    assert app.slots[3].mac == "aa:bb:cc:dd:ee:04"
+
+
+def test_active_devices_combo_updates_and_dedups(tab):
+    widget, _app, _link, _changes, _logs = tab
+    widget.add_found("AA:BB:CC:DD:EE:05", -70, "LEDnet")
+    widget.add_found("aa:bb:cc:dd:ee:05", -42, "LEDnet")
+    assert widget.found_combo.count() == 1
+    assert widget.found_combo.currentData() == "aa:bb:cc:dd:ee:05"
+    assert "-42" in widget.found_combo.currentText()
+    assert widget.scan_list.count() == 1
+
+
+def test_add_device_duplicate_and_no_free_slots(tab):
+    widget, _app, link, _changes, logs = tab
+    widget.update_status(sample_status())
+    widget.add_found("aa:bb:cc:dd:ee:01", -30, "Уже есть")
+    widget._add_selected_found()
+    assert "уже добавлено" in logs[-1]
+    commands_before = list(link.commands)
+    assert not any("mac" in c for c in commands_before)
+
+    status = sample_status()
+    status["nodes"][0]["strips"][1]["bleMac"] = "AA:BB:CC:DD:EE:03"
+    status["nodes"][1]["strips"][1]["bleMac"] = "AA:BB:CC:DD:EE:04"
+    widget.update_status(status)
+    widget.scan_ble()
+    widget.add_found("aa:bb:cc:dd:ee:06", -55, "Новая")
+    link.commands.clear()
+    widget._add_selected_found()
+    assert link.commands == []
+    assert "Нет свободных слотов" in logs[-1]
+
+
 def test_save_device_name(tab):
     widget, app, _link, changes, _logs = tab
     widget.update_status(sample_status())
