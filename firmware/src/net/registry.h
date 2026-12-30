@@ -5,10 +5,11 @@
 #include <cstdint>
 
 #include "config.h"
-#include "net/espnow_link.h"
 #include "proto/frame.h"
 
 namespace ledhub {
+
+class EspNowLink;
 
 struct NodeInfo {
     uint8_t id = 0;
@@ -35,7 +36,7 @@ public:
 
     // Обработка входящего кадра. Возвращает true, если кадр был служебным
     // (Hello/HelloAck/Status) и его не нужно отдавать дальше.
-    bool handle(const Frame& frame, const uint8_t mac[6], int8_t rssi);
+    bool handle(const Frame& frame, const uint8_t mac[6], int8_t rssi, uint32_t nowMs);
 
     // Вызывать из loop(): broadcast HELLO и отметка offline.
     void loop(uint32_t nowMs);
@@ -49,7 +50,7 @@ public:
     NodeInfo* byMac(const uint8_t mac[6]);
     const NodeInfo* byId(uint8_t id) const;
     const NodeInfo* byMac(const uint8_t mac[6]) const;
-    NodeInfo* upsert(const uint8_t mac[6]);
+    NodeInfo* upsert(const uint8_t mac[6], uint32_t nowMs);
     // Статическая запись известного узла (MAC из NVS), изначально offline.
     NodeInfo* addKnown(uint8_t id, const uint8_t mac[6]);
     size_t onlineCount() const;

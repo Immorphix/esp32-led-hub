@@ -1,11 +1,10 @@
-// Текстовый протокол платы: разбор команд и формирование ответов.
+// Текстовый протокол платы: разбор команд.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
 
 #include "common.h"
-#include "net/registry.h"
 
 namespace ledhub {
 
@@ -61,10 +60,5 @@ struct SerialCommand {
 
 // Разбирает строку без перевода строки. false — пустая/неизвестная.
 bool parse_serial_line(const char* line, SerialCommand& out);
-
-// Агрегированный JSON шлюза: nodes[] + совместимый strips[] для узлов 1/2.
-void format_gateway_status_json(char* out, size_t cap, const NodeRegistry& registry,
-                                uint32_t baud, uint32_t nowMs, uint32_t heap, const char* mode,
-                                const char* staIp = nullptr);
 
 }  // namespace ledhub

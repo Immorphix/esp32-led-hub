@@ -1,9 +1,9 @@
 // Таблица узлов и автопоиск: мастер шлёт HELLO, узлы отвечают HELLO_ACK.
 #include "net/registry.h"
 
-#include <Arduino.h>
-
 #include <cstring>
+
+#include "net/espnow_link.h"
 
 namespace ledhub {
 
@@ -63,7 +63,7 @@ void NodeRegistry::setSelfId(uint8_t id) {
     selfId_ = id;
 }
 
-NodeInfo* NodeRegistry::upsert(const uint8_t mac[6]) {
+NodeInfo* NodeRegistry::upsert(const uint8_t mac[6], uint32_t nowMs) {
     if (NodeInfo* existing = byMac(mac)) {
         return existing;
     }
@@ -86,7 +86,7 @@ NodeInfo* NodeRegistry::upsert(const uint8_t mac[6]) {
         node.id = assigned;
         std::memcpy(node.mac, mac, 6);
         node.online = true;
-        node.lastSeenMs = millis();
+        node.lastSeenMs = nowMs;
         return &node;
     }
     return nullptr;
@@ -116,7 +116,8 @@ NodeInfo* NodeRegistry::addKnown(uint8_t id, const uint8_t mac[6]) {
     return nullptr;
 }
 
-bool NodeRegistry::handle(const Frame& frame, const uint8_t mac[6], int8_t rssi) {
+bool NodeRegistry::handle(const Frame& frame, const uint8_t mac[6], int8_t rssi,
+                          uint32_t nowMs) {
     if (link_ == nullptr) {
         return false;
     }
@@ -140,7 +141,7 @@ bool NodeRegistry::handle(const Frame& frame, const uint8_t mac[6], int8_t rssi)
             if (!isMaster_) {
                 return true;
             }
-            NodeInfo* node = upsert(mac);
+            NodeInfo* node = upsert(mac, nowMs);
             if (node == nullptr) {
                 return true;
             }
@@ -150,7 +151,7 @@ bool NodeRegistry::handle(const Frame& frame, const uint8_t mac[6], int8_t rssi)
                     node->id = frame.node;
                 }
             }
-            node->lastSeenMs = millis();
+            node->lastSeenMs = nowMs;
             node->online = true;
             node->rssi = rssi;
             node->stripCount = frame.len > 0 ? frame.payload[0] : 0;
@@ -180,7 +181,7 @@ bool NodeRegistry::handle(const Frame& frame, const uint8_t mac[6], int8_t rssi)
                     node->id = frame.node;
                 }
             }
-            node->lastSeenMs = millis();
+            node->lastSeenMs = nowMs;
             node->online = true;
             node->rssi = rssi;
 
@@ -191,9 +192,9 @@ bool NodeRegistry::handle(const Frame& frame, const uint8_t mac[6], int8_t rssi)
             }
             node->hasStatus = true;
             node->lastStatusSeq = frame.seq;
-            node->lastStatusMs = millis();
+            node->lastStatusMs = nowMs;
 
-            std::memset(&node->status, 0, sizeof(node->status));
+            std::memset(static_cast<void*>(&node->status), 0, sizeof(node->status));
             const size_t stripBytes =
                 frame.len < STATUS_STRIPS_SIZE ? frame.len : STATUS_STRIPS_SIZE;
             std::memcpy(&node->status, frame.payload, stripBytes);

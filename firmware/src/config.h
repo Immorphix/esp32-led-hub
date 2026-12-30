@@ -10,7 +10,7 @@
 #if defined(ROLE_GATEWAY) && defined(ROLE_NODE)
 #error "Выберите ровно одну роль: ROLE_GATEWAY или ROLE_NODE"
 #endif
-#if !defined(ROLE_GATEWAY) && !defined(ROLE_NODE)
+#if !defined(ROLE_GATEWAY) && !defined(ROLE_NODE) && !defined(UNIT_TEST)
 #error "Не задана роль: ROLE_GATEWAY или ROLE_NODE"
 #endif
 

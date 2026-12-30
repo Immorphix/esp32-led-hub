@@ -19,6 +19,7 @@
 #include "net/registry.h"
 #include "proto/frame.h"
 #include "proto/serial_proto.h"
+#include "proto/status_json.h"
 #ifdef ROLE_NODE
 #include <esp_ota_ops.h>
 #include "led/lednetwf.h"
@@ -1386,7 +1387,7 @@ void handleFrame(const Frame& frame, const uint8_t mac[6], int8_t rssi) {
         return;
     }
 #endif
-    if (g_registry.handle(frame, mac, rssi)) {
+    if (g_registry.handle(frame, mac, rssi, millis())) {
 #ifdef ROLE_NODE
         if (frame.type == MsgType::Hello) {
             memcpy(g_masterMacCopy, mac, 6);
