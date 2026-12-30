@@ -1,7 +1,7 @@
 // Роль узла: BLE-ленты, приём команд/OTA, сканирование каналов, статус мастеру.
 #include "node/node.h"
 
-#ifdef ROLE_NODE
+#if defined(ROLE_NODE) || defined(ROLE_ALLINONE)
 
 #include <Arduino.h>
 #include <WiFi.h>
@@ -32,6 +32,10 @@ uint8_t g_scanChannel = ESPNOW_CHANNEL;
 constexpr uint8_t SCAN_CHANNEL_MAX = 11;
 
 LedNetWf g_strips;
+#ifdef ROLE_ALLINONE
+// Синтетический MAC локального узла в таблице шлюза (не используется для ESP-NOW).
+const uint8_t kLocalNodeMac[6] = {0x02, 0x4C, 0x45, 0x44, 0x48, 0x55};
+#endif
 uint8_t g_selfId = 1;
 uint32_t g_lastStatusMs = 0;
 uint8_t g_masterMacCopy[6] = {};
@@ -539,6 +543,201 @@ void nodeLoopEnd() {
         sendStatusToMaster();
     }
 }
+
+#ifdef ROLE_ALLINONE
+void nodeLocalSyncRegistry() {
+    NodeInfo* node = g_registry.byMac(kLocalNodeMac);
+    if (node == nullptr) {
+        return;
+    }
+    node->online = true;
+    node->lastSeenMs = millis();
+    node->rssi = 0;
+    node->id = g_selfId;
+    node->stripCount = static_cast<uint8_t>(STRIP_COUNT);
+    node->hasStatus = true;
+    node->lastStatusMs = millis();
+    if (node->fw[0] == '\0') {
+        std::memset(node->fw, 0, sizeof(node->fw));
+        std::strncpy(node->fw, FW_VERSION, sizeof(node->fw) - 1);
+    }
+    StatusPayload payload{};
+    for (int index = 1; index <= STRIP_COUNT; ++index) {
+        const StripState& state = g_strips.state(index);
+        payload.strips[index - 1].power = state.power ? 1 : 0;
+        payload.strips[index - 1].bright = state.bright;
+        payload.strips[index - 1].r = state.rgb.r;
+        payload.strips[index - 1].g = state.rgb.g;
+        payload.strips[index - 1].b = state.rgb.b;
+        payload.strips[index - 1].ble = g_strips.isOnline(index) ? 1 : 0;
+        g_strips.getMacBytes(index, payload.strips[index - 1].mac);
+    }
+    payload.uptimeSec = millis() / 1000u;
+    node->status = payload;
+    node->uptimeSec = payload.uptimeSec;
+}
+
+uint8_t nodeLocalId() {
+    return g_selfId;
+}
+
+const uint8_t* nodeLocalMac() {
+    return kLocalNodeMac;
+}
+
+void nodeLocalBegin() {
+    g_selfId = g_prefs.getUChar("node_id", 1);
+    if (g_selfId < 1 || g_selfId > ESPNOW_MAX_NODES) {
+        g_selfId = 1;
+    }
+    g_strips.begin();
+    g_registry.addKnown(g_selfId, kLocalNodeMac);
+    g_registry.setSelfId(g_selfId);
+    nodeLocalSyncRegistry();
+}
+
+void nodeLocalLoop() {
+    if (g_otaReceiver.takeReboot(millis())) {
+        ESP.restart();
+    }
+    g_strips.loop();
+    BleDeviceInfo found;
+    while (g_strips.popFound(found)) {
+        char text[18];
+        std::snprintf(text, sizeof(text), "%02X:%02X:%02X:%02X:%02X:%02X",
+                      found.mac[0], found.mac[1], found.mac[2], found.mac[3],
+                      found.mac[4], found.mac[5]);
+        Serial.printf("[FOUND] device %s %d %s\n", text, static_cast<int>(found.rssi),
+                      found.name);
+    }
+    nodeLocalSyncRegistry();
+}
+
+bool nodeLocalApply(const CommandPayload& cmd) {
+    applyLocal(cmd);
+    nodeLocalSyncRegistry();
+    return true;
+}
+
+bool nodeLocalSetMac(uint8_t strip, const uint8_t mac[6]) {
+    if (strip < 1 || strip > STRIP_COUNT || mac == nullptr) {
+        return false;
+    }
+    bool zero = true;
+    for (int i = 0; i < 6; ++i) {
+        if (mac[i] != 0) {
+            zero = false;
+            break;
+        }
+    }
+    bool ok = false;
+    if (zero) {
+        ok = g_strips.clearMac(strip);
+    } else {
+        char text[18];
+        std::snprintf(text, sizeof(text), "%02x:%02x:%02x:%02x:%02x:%02x",
+                      mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+        ok = g_strips.setMac(strip, text);
+    }
+    if (ok) {
+        nodeLocalSyncRegistry();
+    }
+    return ok;
+}
+
+bool nodeLocalSetId(uint8_t id) {
+    if (id < 1 || id > ESPNOW_MAX_NODES) {
+        return false;
+    }
+    NodeInfo* local = g_registry.byMac(kLocalNodeMac);
+    if (local == nullptr) {
+        return false;
+    }
+    if (id != local->id && g_registry.byId(id) != nullptr) {
+        return false;
+    }
+    local->id = id;
+    g_selfId = id;
+    g_registry.setSelfId(id);
+    g_prefs.putUChar("node_id", id);
+    nodeLocalSyncRegistry();
+    return true;
+}
+
+void nodeLocalRequestScan() {
+    g_strips.requestScan(BLE_SCAN_DURATION_MS);
+}
+
+void nodeLocalOnButtonShort() {
+    const bool newPower = !g_strips.state(1).power;
+    for (int index = 1; index <= STRIP_COUNT; ++index) {
+        g_strips.state(index).power = newPower;
+        g_strips.setPower(index, newPower);
+        if (newPower) {
+            g_strips.applyState(index);
+        }
+    }
+    nodeLocalSyncRegistry();
+    Serial.printf("-> [BUTTON] Нажатие: подсветка %s\n", newPower ? "ВКЛ" : "ВЫКЛ");
+}
+
+void nodeLocalOnButtonLong() {
+    g_strips.requestScan(BLE_SCAN_DURATION_MS);
+    Serial.println("-> [BUTTON] Долгое нажатие: переподключение лент");
+}
+
+size_t nodeLocalOnlineCount() {
+    size_t online = 0;
+    for (int index = 1; index <= STRIP_COUNT; ++index) {
+        if (g_strips.isOnline(index)) {
+            ++online;
+        }
+    }
+    return online;
+}
+
+bool nodeLocalOtaBegin(const uint8_t sha256[32], uint32_t size) {
+    Frame frame;
+    frame.type = MsgType::OtaBegin;
+    frame.seq = 0;
+    frame.len = sizeof(OtaBeginPayload);
+    OtaBeginPayload payload{};
+    payload.size = size;
+    std::memcpy(payload.sha256, sha256, sizeof(payload.sha256));
+    std::memcpy(frame.payload, &payload, sizeof(payload));
+    return g_otaReceiver.handleBegin(frame, millis()) == 0;
+}
+
+uint8_t nodeLocalOtaData(uint16_t seq, const uint8_t* data, size_t len) {
+    if (data == nullptr || len == 0 || len > FRAME_MAX_PAYLOAD) {
+        return 2;
+    }
+    Frame frame;
+    frame.type = MsgType::OtaData;
+    frame.seq = seq;
+    frame.len = static_cast<uint8_t>(len);
+    std::memcpy(frame.payload, data, len);
+    return g_otaReceiver.handleData(frame);
+}
+
+uint8_t nodeLocalOtaEnd(uint16_t seq, bool& accepted) {
+    Frame frame;
+    frame.type = MsgType::OtaEnd;
+    frame.seq = seq;
+    frame.len = 0;
+    const NodeOtaReceiver::EndResult res = g_otaReceiver.handleEnd(frame, millis());
+    accepted = res.accepted;
+    if (res.accepted) {
+        Serial.printf("[OTA] image accepted (%lu bytes), rebooting\n",
+                      static_cast<unsigned long>(g_otaReceiver.written()));
+    }
+    return res.status;
+}
+
+void nodeLocalOtaAbort() {
+    g_otaReceiver.abort();
+}
+#endif  // ROLE_ALLINONE
 
 }  // namespace ledhub
 

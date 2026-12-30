@@ -1,7 +1,7 @@
 // Роль шлюза: Wi-Fi/AP/STA, веб-мастер, маршрутизация команд, OTA узлов.
 #pragma once
 
-#ifdef ROLE_GATEWAY
+#if defined(ROLE_GATEWAY) || defined(ROLE_ALLINONE)
 
 #include <cstddef>
 #include <cstdint>

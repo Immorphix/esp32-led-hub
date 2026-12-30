@@ -1,7 +1,7 @@
 // Роль шлюза: Wi-Fi/AP/STA, веб-мастер, маршрутизация команд, OTA узлов.
 #include "gateway/gateway.h"
 
-#ifdef ROLE_GATEWAY
+#if defined(ROLE_GATEWAY) || defined(ROLE_ALLINONE)
 
 #include <Arduino.h>
 #include <SPIFFS.h>
@@ -24,6 +24,9 @@
 #include "proto/status_json.h"
 #include "security/wifi_pass.h"
 #include "web/web_server.h"
+#ifdef ROLE_ALLINONE
+#include "node/node.h"
+#endif
 
 namespace ledhub {
 namespace {
@@ -37,6 +40,14 @@ bool g_savedNodeValid[ESPNOW_MAX_NODES] = {};
 
 File g_otaFile;
 uint8_t g_otaRequestNode = 0;
+#ifdef ROLE_ALLINONE
+bool g_selfOtaPending = false;
+bool g_selfOtaActive = false;
+uint16_t g_selfOtaSeq = 0;
+uint32_t g_selfOtaSize = 0;
+uint32_t g_selfOtaWritten = 0;
+uint32_t g_selfOtaLogAt = 131072;
+#endif
 
 class SpiffsOtaSource : public OtaBlockSource {
 public:
@@ -94,6 +105,11 @@ void loadWebSecrets() {
 }
 
 bool routeCommand(uint8_t nodeId, const CommandPayload& cmd) {
+#ifdef ROLE_ALLINONE
+    if (nodeId == nodeLocalId()) {
+        return nodeLocalApply(cmd);
+    }
+#endif
     NodeInfo* node = g_registry.byId(nodeId);
     if (node == nullptr || !node->online) {
         Serial.printf("[ERR] узел %u offline\n", nodeId);
@@ -104,6 +120,24 @@ bool routeCommand(uint8_t nodeId, const CommandPayload& cmd) {
 
 // Числовой префикс на шлюзе адресует узел: команда идёт на обе его ленты.
 bool routeByStrip(int strip, CommandPayload cmd) {
+#ifdef ROLE_ALLINONE
+    // all-in-one: без node N числовой префикс = локальный слот 1..4,
+    // без префикса — все ленты (локальные + внешние online-узлы).
+    if (strip == 0) {
+        cmd.strip = 0;
+        bool anySent = nodeLocalApply(cmd);
+        for (const NodeInfo& node : g_registry) {
+            if (node.id == nodeLocalId() || !node.online) continue;
+            if (routeCommand(node.id, cmd)) anySent = true;
+        }
+        return anySent;
+    }
+    if (strip >= 1 && strip <= STRIP_COUNT) {
+        cmd.strip = static_cast<uint8_t>(strip);
+        return nodeLocalApply(cmd);
+    }
+    return false;
+#else
     cmd.strip = 0;
     if (strip == 0) {
         bool anySent = false;
@@ -114,6 +148,7 @@ bool routeByStrip(int strip, CommandPayload cmd) {
         return anySent;
     }
     return routeCommand(static_cast<uint8_t>(strip), cmd);
+#endif
 }
 
 // AP уже поднят — не трогаем его канал: при AP_STA канал AP следует за STA,
@@ -188,6 +223,11 @@ void formatMacText(const uint8_t mac[6], char out[18]) {
 
 void persistKnownNodeMacs() {
     for (const NodeInfo& node : g_registry) {
+#ifdef ROLE_ALLINONE
+        if (node.id == nodeLocalId()) {
+            continue;
+        }
+#endif
         if (!node.online || node.id < 1 || node.id > ESPNOW_MAX_NODES) {
             continue;
         }
@@ -216,15 +256,7 @@ void abortGatewayOta(const char* why) {
     Serial.printf("[OTA] abort: %s\n", why != nullptr ? why : "error");
 }
 
-bool startGatewayOta(uint8_t nodeId) {
-    if (g_otaSender.active()) {
-        return false;
-    }
-    NodeInfo* node = g_registry.byId(nodeId);
-    if (node == nullptr || !node->online) {
-        Serial.printf("[OTA] node %u offline\n", static_cast<unsigned>(nodeId));
-        return false;
-    }
+bool openAndHashOtaFile(uint32_t& sizeOut, uint8_t digest[32]) {
     if (!SPIFFS.begin(false) || !SPIFFS.exists("/node.ota")) {
         Serial.println("[OTA] /node.ota missing");
         return false;
@@ -234,13 +266,12 @@ bool startGatewayOta(uint8_t nodeId) {
         Serial.println("[OTA] open failed");
         return false;
     }
-    const uint32_t size = static_cast<uint32_t>(g_otaFile.size());
-    if (size == 0 || size > 3500000) {
+    sizeOut = static_cast<uint32_t>(g_otaFile.size());
+    if (sizeOut == 0 || sizeOut > 3500000) {
         g_otaFile.close();
         Serial.println("[OTA] bad file size");
         return false;
     }
-    uint8_t digest[32] = {};
     if (psa_crypto_init() != PSA_SUCCESS) {
         g_otaFile.close();
         Serial.println("[OTA] hash init failed");
@@ -267,10 +298,31 @@ bool startGatewayOta(uint8_t nodeId) {
     }
     size_t digestLen = 0;
     if (psa_hash_finish(&hash, digest, sizeof(digest), &digestLen) != PSA_SUCCESS ||
-        digestLen != sizeof(digest) ||
-        !g_otaFile.seek(0)) {
+        digestLen != 32 || !g_otaFile.seek(0)) {
         g_otaFile.close();
         Serial.println("[OTA] hash finish failed");
+        return false;
+    }
+    return true;
+}
+
+bool startGatewayOta(uint8_t nodeId) {
+    if (g_otaSender.active()) {
+        return false;
+    }
+#ifdef ROLE_ALLINONE
+    if (g_selfOtaActive || g_selfOtaPending) {
+        return false;
+    }
+#endif
+    NodeInfo* node = g_registry.byId(nodeId);
+    if (node == nullptr || !node->online) {
+        Serial.printf("[OTA] node %u offline\n", static_cast<unsigned>(nodeId));
+        return false;
+    }
+    uint32_t size = 0;
+    uint8_t digest[32] = {};
+    if (!openAndHashOtaFile(size, digest)) {
         return false;
     }
     if (!g_otaSender.begin(nodeId, node->mac, size, digest, millis())) {
@@ -287,7 +339,94 @@ bool startGatewayOta(uint8_t nodeId) {
     return true;
 }
 
+#ifdef ROLE_ALLINONE
+void abortSelfOta(const char* why) {
+    if (g_otaFile) {
+        g_otaFile.close();
+    }
+    g_selfOtaActive = false;
+    g_selfOtaPending = false;
+    nodeLocalOtaAbort();
+    Serial.printf("[OTA] abort: %s\n", why != nullptr ? why : "error");
+}
+
+bool startSelfOta() {
+    uint32_t size = 0;
+    uint8_t digest[32] = {};
+    if (!openAndHashOtaFile(size, digest)) {
+        return false;
+    }
+    if (!nodeLocalOtaBegin(digest, size)) {
+        g_otaFile.close();
+        Serial.println("[OTA] self begin failed");
+        return false;
+    }
+    g_selfOtaActive = true;
+    g_selfOtaSeq = 0;
+    g_selfOtaSize = size;
+    g_selfOtaWritten = 0;
+    g_selfOtaLogAt = 131072;
+    Serial.printf("[OTA] start self size %lu\n", static_cast<unsigned long>(size));
+    Serial.print("[OTA] sha256=");
+    for (size_t i = 0; i < sizeof(digest); ++i) {
+        Serial.printf("%02x", digest[i]);
+    }
+    Serial.println();
+    return true;
+}
+
+void pollSelfOta() {
+    if (!g_selfOtaActive) {
+        if (g_selfOtaPending) {
+            g_selfOtaPending = false;
+            startSelfOta();
+        }
+        return;
+    }
+    for (int i = 0; i < 8 && g_selfOtaActive; ++i) {
+        uint8_t buf[FRAME_MAX_PAYLOAD] = {};
+        const size_t n = g_otaFile.read(buf, sizeof(buf));
+        const uint16_t seq = ++g_selfOtaSeq;
+        if (n > 0) {
+            const uint8_t st = nodeLocalOtaData(seq, buf, n);
+            if (st != 0) {
+                Serial.printf("[OTA] self data status %u\n", st);
+                abortSelfOta("data error");
+                return;
+            }
+            g_selfOtaWritten += n;
+            if (g_selfOtaWritten >= g_selfOtaLogAt) {
+                Serial.printf("[OTA] %lu/%lu\n", static_cast<unsigned long>(g_selfOtaWritten),
+                              static_cast<unsigned long>(g_selfOtaSize));
+                g_selfOtaLogAt += 131072;
+            }
+        } else {
+            bool accepted = false;
+            const uint8_t st = nodeLocalOtaEnd(seq, accepted);
+            if (g_otaFile) {
+                g_otaFile.close();
+            }
+            g_selfOtaActive = false;
+            if (st != 0) {
+                Serial.printf("[OTA] self end status %u\n", st);
+                nodeLocalOtaAbort();
+            } else if (accepted) {
+                Serial.printf("[OTA] complete self (%lu bytes)\n",
+                              static_cast<unsigned long>(g_selfOtaSize));
+            }
+            return;
+        }
+    }
+}
+#endif
+
 void pollGatewayOta(uint32_t now) {
+#ifdef ROLE_ALLINONE
+    if (g_selfOtaActive || g_selfOtaPending) {
+        pollSelfOta();
+        return;
+    }
+#endif
     if (!g_otaSender.active()) {
         if (g_otaRequestNode >= 1 && g_otaRequestNode <= ESPNOW_MAX_NODES) {
             const uint8_t node = g_otaRequestNode;
@@ -302,11 +441,24 @@ void pollGatewayOta(uint32_t now) {
 }
 
 int startBleScan(uint8_t onlyNode) {
+    int sent = 0;
+#ifdef ROLE_ALLINONE
+    if (onlyNode == 0 || onlyNode == nodeLocalId()) {
+        nodeLocalRequestScan();
+        ++sent;
+    }
+    if (onlyNode == nodeLocalId()) {
+        Serial.printf("[SCAN] nodes=%d\n", sent);
+        return sent;
+    }
+#endif
     CommandPayload cmd;
     cmd.kind = CmdKind::Scan;
-    int sent = 0;
     for (const NodeInfo& node : g_registry) {
         if (!node.online) continue;
+#ifdef ROLE_ALLINONE
+        if (node.id == nodeLocalId()) continue;
+#endif
         if (onlyNode != 0 && node.id != onlyNode) continue;
         if (g_link.send(node.mac, make_command(node.id, ++g_seq, cmd), false)) {
             ++sent;
@@ -317,6 +469,11 @@ int startBleScan(uint8_t onlyNode) {
 }
 
 bool sendStripMac(uint8_t nodeId, uint8_t strip, const uint8_t mac[6]) {
+#ifdef ROLE_ALLINONE
+    if (nodeId == nodeLocalId()) {
+        return nodeLocalSetMac(strip, mac);
+    }
+#endif
     NodeInfo* node = g_registry.byId(nodeId);
     if (node == nullptr || !node->online) {
         Serial.printf("[ERR] mac: узел %u offline\n", static_cast<unsigned>(nodeId));
@@ -591,6 +748,32 @@ void gatewayHandleSerial(const SerialCommand& cmd) {
             g_prefs.remove("espnow_key");
             Serial.println("[ESPNOW] key cleared; reboot to apply");
             break;
+#ifdef ROLE_ALLINONE
+        case SerialKind::SetNodeId:
+            if (nodeLocalSetId(static_cast<uint8_t>(cmd.value))) {
+                Serial.printf("[OK] nodeid %u\n", cmd.value);
+            } else {
+                Serial.println("[ERR] nodeid 1..8 (id занят)");
+            }
+            break;
+        case SerialKind::Baud:
+            if (cmd.value >= 9600 && cmd.value <= static_cast<int>(MAX_BAUD)) {
+                g_prefs.putUInt("baud", static_cast<uint32_t>(cmd.value));
+                g_baud = static_cast<uint32_t>(cmd.value);
+                Serial.flush();
+                delay(20);
+                Serial.updateBaudRate(static_cast<uint32_t>(cmd.value));
+                Serial.printf("[BAUD] OK %d\n", cmd.value);
+            } else {
+                Serial.printf("[ERR] baud должен быть 9600..%lu\n", MAX_BAUD);
+            }
+            break;
+        case SerialKind::ModeToggle:
+        case SerialKind::ModeAlt:
+        case SerialKind::ModeStd:
+            Serial.println("[ERR] mode: не поддерживается в этой прошивке");
+            break;
+#endif
         default:
             break;
     }
@@ -655,6 +838,23 @@ bool gatewayOtaRequestInternal(uint8_t nodeId) {
     if (nodeId < 1 || nodeId > ESPNOW_MAX_NODES) {
         return false;
     }
+#ifdef ROLE_ALLINONE
+    if (nodeId == nodeLocalId()) {
+        // Self-OTA локальной платы из загруженного /node.ota.
+        if (g_otaSender.active() || g_otaRequestNode != 0 || g_selfOtaActive ||
+            g_selfOtaPending) {
+            return false;
+        }
+        if (!SPIFFS.begin(false) || !SPIFFS.exists("/node.ota")) {
+            return false;
+        }
+        g_selfOtaPending = true;
+        return true;
+    }
+    if (g_selfOtaActive || g_selfOtaPending) {
+        return false;
+    }
+#endif
     if (g_otaSender.active() || g_otaRequestNode != 0) {
         return false;
     }
@@ -706,7 +906,15 @@ void gatewaySetup() {
         Serial.println("[ERR] esp_now_init failed");
     }
     g_registry.begin(&g_link, true, 0, FW_VERSION);
+#ifdef ROLE_ALLINONE
+    nodeLocalBegin();
+#endif
     for (uint8_t id = 1; id <= ESPNOW_MAX_NODES; ++id) {
+#ifdef ROLE_ALLINONE
+        if (id == nodeLocalId()) {
+            continue;
+        }
+#endif
         char key[16];
         std::snprintf(key, sizeof(key), "node_mac_%u", id);
         if (!g_prefs.isKey(key)) {
@@ -725,6 +933,9 @@ void gatewaySetup() {
         Serial.println("[ERR] http server start failed");
     }
     Serial.printf("[READY] ESP32-S3 LED Hub gateway FW=%s baud=%lu\n", FW_VERSION, g_baud);
+#ifdef ROLE_ALLINONE
+    Serial.printf("[LOCAL] node id=%u (BLE strips on this board)\n", nodeLocalId());
+#endif
 }
 
 void gatewayLoop() {

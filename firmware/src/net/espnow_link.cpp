@@ -122,7 +122,7 @@ bool EspNowLink::send(const uint8_t mac[6], const Frame& frame, bool wantAck) {
         esp_now_peer_info_t peer = {};
         std::memcpy(peer.peer_addr, mac, 6);
         peer.channel = 0;
-#ifdef ROLE_GATEWAY
+#if defined(ROLE_GATEWAY) || defined(ROLE_ALLINONE)
         peer.ifidx = WIFI_IF_AP;
 #else
         peer.ifidx = WIFI_IF_STA;

@@ -1,5 +1,5 @@
 // Реализация веб-мастера на esp_http_server.
-#ifdef ROLE_GATEWAY
+#if defined(ROLE_GATEWAY) || defined(ROLE_ALLINONE)
 
 #include "web/web_server.h"
 

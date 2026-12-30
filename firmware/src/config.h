@@ -7,11 +7,20 @@
 #define PROTO_VERSION 4
 
 // Роли: ровно одна на сборку.
-#if defined(ROLE_GATEWAY) && defined(ROLE_NODE)
-#error "Выберите ровно одну роль: ROLE_GATEWAY или ROLE_NODE"
+// ROLE_ALLINONE = gateway + локальный node (BLE-ленты) на одной плате.
+#if (defined(ROLE_GATEWAY) + defined(ROLE_NODE) + defined(ROLE_ALLINONE)) > 1
+#error "Выберите ровно одну роль: ROLE_GATEWAY, ROLE_NODE или ROLE_ALLINONE"
 #endif
-#if !defined(ROLE_GATEWAY) && !defined(ROLE_NODE) && !defined(UNIT_TEST)
-#error "Не задана роль: ROLE_GATEWAY или ROLE_NODE"
+#if !defined(ROLE_GATEWAY) && !defined(ROLE_NODE) && !defined(ROLE_ALLINONE) && !defined(UNIT_TEST)
+#error "Не задана роль: ROLE_GATEWAY, ROLE_NODE или ROLE_ALLINONE"
+#endif
+
+// Удобные макросы: какие подсистемы компилировать в этой роли.
+#if defined(ROLE_GATEWAY) || defined(ROLE_ALLINONE)
+#define LEDHUB_GATEWAY 1
+#endif
+#if defined(ROLE_NODE) || defined(ROLE_ALLINONE)
+#define LEDHUB_NODE 1
 #endif
 
 // Пины

@@ -40,6 +40,9 @@ public:
     // true ровно один раз, когда наступило время перезагрузки (через 1500 мс).
     bool takeReboot(uint32_t nowMs);
 
+    // Принудительно прервать приём и очистить состояние.
+    void abort();
+
     bool active() const { return active_; }
     bool endAcked() const { return endAcked_; }
     uint16_t endSeq() const { return endSeq_; }

@@ -13,9 +13,10 @@
 #include "net/registry.h"
 #include "proto/frame.h"
 #include "proto/serial_proto.h"
-#ifdef ROLE_GATEWAY
+#if defined(ROLE_GATEWAY) || defined(ROLE_ALLINONE)
 #include "gateway/gateway.h"
-#else
+#endif
+#if defined(ROLE_NODE) || defined(ROLE_ALLINONE)
 #include "node/node.h"
 #endif
 
@@ -51,7 +52,7 @@ void pollIncoming() {
     }
     IncomingFrame item;
     while (xQueueReceive(g_inbox, &item, 0) == pdTRUE) {
-#ifdef ROLE_GATEWAY
+#if defined(ROLE_GATEWAY) || defined(ROLE_ALLINONE)
         gatewayHandleFrame(item.frame, item.mac, item.rssi);
 #else
         nodeHandleFrame(item.frame, item.mac, item.rssi);
@@ -70,7 +71,7 @@ void pollSerial() {
             g_lineLen = 0;
             SerialCommand cmd;
             if (parse_serial_line(g_line, cmd)) {
-#ifdef ROLE_GATEWAY
+#if defined(ROLE_GATEWAY) || defined(ROLE_ALLINONE)
                 gatewayHandleSerial(cmd);
 #else
                 nodeHandleSerial(cmd);
@@ -132,16 +133,20 @@ void pollButton() {
 void onButtonShort() {
 #ifdef ROLE_GATEWAY
     gatewayOnButtonShort();
-#else
+#elif defined(ROLE_NODE)
     nodeOnButtonShort();
+#else
+    nodeLocalOnButtonShort();
 #endif
 }
 
 void onButtonLong() {
 #ifdef ROLE_GATEWAY
     gatewayOnButtonLong();
-#else
+#elif defined(ROLE_NODE)
     nodeOnButtonLong();
+#else
+    nodeLocalOnButtonLong();
 #endif
 }
 
@@ -153,8 +158,10 @@ void updateStatusLed() {
     g_lastLedMs = now;
 #ifdef ROLE_GATEWAY
     const size_t online = gatewayOnlineCount();
-#else
+#elif defined(ROLE_NODE)
     const size_t online = nodeOnlineCount();
+#else
+    const size_t online = nodeLocalOnlineCount();
 #endif
     uint8_t r = 255, g = 0, b = 0;
     if (online >= static_cast<size_t>(STRIP_COUNT)) {
@@ -211,7 +218,7 @@ void setup() {
     }
     g_link.setHandler(enqueueFrame);
 
-#ifdef ROLE_GATEWAY
+#if defined(ROLE_GATEWAY) || defined(ROLE_ALLINONE)
     gatewaySetup();
 #else
     nodeSetup();
@@ -229,6 +236,9 @@ void loop() {
     pollButton();
     updateStatusLed();
 #ifdef ROLE_GATEWAY
+    gatewayLoop();
+#elif defined(ROLE_ALLINONE)
+    nodeLocalLoop();
     gatewayLoop();
 #else
     nodeLoopEnd();

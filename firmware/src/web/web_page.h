@@ -1,7 +1,7 @@
 // Встроенная страница веб-мастера (только шлюз).
 #pragma once
 
-#ifdef ROLE_GATEWAY
+#if defined(ROLE_GATEWAY) || defined(ROLE_ALLINONE)
 
 #include "config.h"
 

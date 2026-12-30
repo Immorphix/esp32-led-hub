@@ -66,3 +66,6 @@ jobs:
 
       - name: Build node firmware
         run: pio run -e node -d firmware
+
+      - name: Build all-in-one firmware
+        run: pio run -e allinone -d firmware

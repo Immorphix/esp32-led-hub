@@ -104,6 +104,10 @@ NodeOtaReceiver::EndResult NodeOtaReceiver::handleEnd(const Frame& frame, uint32
     return result;
 }
 
+void NodeOtaReceiver::abort() {
+    reset();
+}
+
 bool NodeOtaReceiver::takeReboot(uint32_t nowMs) {
     if (rebootAtMs_ == 0) {
         return false;
