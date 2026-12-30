@@ -737,6 +737,10 @@ uint8_t nodeLocalOtaEnd(uint16_t seq, bool& accepted) {
 void nodeLocalOtaAbort() {
     g_otaReceiver.abort();
 }
+
+bool nodeLocalOtaRebootPending() {
+    return g_otaReceiver.rebootPending();
+}
 #endif  // ROLE_ALLINONE
 
 }  // namespace ledhub

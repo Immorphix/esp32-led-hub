@@ -39,6 +39,7 @@ bool nodeLocalOtaBegin(const uint8_t sha256[32], uint32_t size);
 uint8_t nodeLocalOtaData(uint16_t seq, const uint8_t* data, size_t len);
 uint8_t nodeLocalOtaEnd(uint16_t seq, bool& accepted);
 void nodeLocalOtaAbort();
+bool nodeLocalOtaRebootPending();
 #endif
 
 }  // namespace ledhub

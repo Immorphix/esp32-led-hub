@@ -426,6 +426,9 @@ void pollGatewayOta(uint32_t now) {
         pollSelfOta();
         return;
     }
+    if (nodeLocalOtaRebootPending()) {
+        return;  // ждём перезагрузки после self-OTA
+    }
 #endif
     if (!g_otaSender.active()) {
         if (g_otaRequestNode >= 1 && g_otaRequestNode <= ESPNOW_MAX_NODES) {
@@ -553,32 +556,43 @@ void gatewayHandleSerial(const SerialCommand& cmd) {
             startBleScan(static_cast<uint8_t>(cmd.node));
             break;
         case SerialKind::MacSet: {
+#ifdef ROLE_ALLINONE
+            const uint8_t targetNode =
+                cmd.node > 0 ? static_cast<uint8_t>(cmd.node) : nodeLocalId();
+#else
             if (cmd.node == 0) {
                 Serial.println("[ERR] mac: node N mac S <mac>");
                 break;
             }
+            const uint8_t targetNode = static_cast<uint8_t>(cmd.node);
+#endif
             uint8_t mac[6];
             if (!parseMacBytes(cmd.mac, mac)) {
                 Serial.println("[ERR] mac");
                 break;
             }
-            if (sendStripMac(static_cast<uint8_t>(cmd.node),
-                             static_cast<uint8_t>(cmd.strip), mac)) {
-                Serial.printf("[MAC] node %d strip %d -> %s\n", cmd.node, cmd.strip,
-                              cmd.mac);
+            if (sendStripMac(targetNode, static_cast<uint8_t>(cmd.strip), mac)) {
+                Serial.printf("[MAC] node %u strip %d -> %s\n",
+                              static_cast<unsigned>(targetNode), cmd.strip, cmd.mac);
                 Serial.println("[OK] mac");
             }
             break;
         }
         case SerialKind::MacClear: {
+#ifdef ROLE_ALLINONE
+            const uint8_t targetNode =
+                cmd.node > 0 ? static_cast<uint8_t>(cmd.node) : nodeLocalId();
+#else
             if (cmd.node == 0) {
                 Serial.println("[ERR] mac clear: node N mac clear S");
                 break;
             }
+            const uint8_t targetNode = static_cast<uint8_t>(cmd.node);
+#endif
             const uint8_t zero[6] = {};
-            if (sendStripMac(static_cast<uint8_t>(cmd.node),
-                             static_cast<uint8_t>(cmd.strip), zero)) {
-                Serial.printf("[MAC] node %d strip %d cleared\n", cmd.node, cmd.strip);
+            if (sendStripMac(targetNode, static_cast<uint8_t>(cmd.strip), zero)) {
+                Serial.printf("[MAC] node %u strip %d cleared\n",
+                              static_cast<unsigned>(targetNode), cmd.strip);
                 Serial.println("[OK] mac clear");
             }
             break;
@@ -839,10 +853,12 @@ bool gatewayOtaRequestInternal(uint8_t nodeId) {
         return false;
     }
 #ifdef ROLE_ALLINONE
+    if (g_selfOtaActive || g_selfOtaPending || nodeLocalOtaRebootPending()) {
+        return false;
+    }
     if (nodeId == nodeLocalId()) {
         // Self-OTA локальной платы из загруженного /node.ota.
-        if (g_otaSender.active() || g_otaRequestNode != 0 || g_selfOtaActive ||
-            g_selfOtaPending) {
+        if (g_otaSender.active() || g_otaRequestNode != 0) {
             return false;
         }
         if (!SPIFFS.begin(false) || !SPIFFS.exists("/node.ota")) {
@@ -850,9 +866,6 @@ bool gatewayOtaRequestInternal(uint8_t nodeId) {
         }
         g_selfOtaPending = true;
         return true;
-    }
-    if (g_selfOtaActive || g_selfOtaPending) {
-        return false;
     }
 #endif
     if (g_otaSender.active() || g_otaRequestNode != 0) {
@@ -867,6 +880,18 @@ bool gatewayOtaRequestInternal(uint8_t nodeId) {
     }
     g_otaRequestNode = nodeId;
     return true;
+}
+
+bool gatewayOtaBusyInternal() {
+    if (g_otaSender.active() || g_otaRequestNode != 0) {
+        return true;
+    }
+#ifdef ROLE_ALLINONE
+    if (g_selfOtaActive || g_selfOtaPending || nodeLocalOtaRebootPending()) {
+        return true;
+    }
+#endif
+    return false;
 }
 
 void gatewaySetup() {
@@ -969,6 +994,10 @@ void gatewayLoop() {
 
 bool gatewayOtaRequest(uint8_t nodeId) {
     return ledhub::gatewayOtaRequestInternal(nodeId);
+}
+
+bool gatewayOtaBusy() {
+    return ledhub::gatewayOtaBusyInternal();
 }
 
 #endif  // ROLE_GATEWAY

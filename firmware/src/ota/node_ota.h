@@ -44,6 +44,7 @@ public:
     void abort();
 
     bool active() const { return active_; }
+    bool rebootPending() const { return rebootAtMs_ != 0; }
     bool endAcked() const { return endAcked_; }
     uint16_t endSeq() const { return endSeq_; }
     uint32_t written() const { return written_; }

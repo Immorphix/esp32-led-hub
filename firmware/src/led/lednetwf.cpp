@@ -515,8 +515,14 @@ bool LedNetWf::begin() {
     }
     g_scan->setScanCallbacks(new ScanCallbacks(), false);
     g_scan->setActiveScan(true);
+#ifdef ROLE_ALLINONE
+    // В all-in-one BLE делит радио с Wi-Fi AP+STA/ESP-NOW/HTTP: снижаем duty cycle.
+    g_scan->setInterval(240);
+    g_scan->setWindow(48);
+#else
     g_scan->setInterval(100);
     g_scan->setWindow(99);
+#endif
 
     requestScan(kBootScanDurationMs);
     return true;

@@ -403,6 +403,7 @@ void test_node_ota_full_receive_and_reboot_window() {
     TEST_ASSERT_TRUE(res.accepted);
     TEST_ASSERT_FALSE(receiver.active());
     TEST_ASSERT_TRUE(receiver.endAcked());
+    TEST_ASSERT_TRUE(receiver.rebootPending());
     TEST_ASSERT_EQUAL_HEX16(13, receiver.endSeq());
     TEST_ASSERT_EQUAL_INT(1, backend.finishCalls);
     uint8_t expected[32];
@@ -413,7 +414,9 @@ void test_node_ota_full_receive_and_reboot_window() {
 
     // Перезагрузка ровно через 1500 мс, один раз.
     TEST_ASSERT_FALSE(receiver.takeReboot(2499));
+    TEST_ASSERT_TRUE(receiver.rebootPending());
     TEST_ASSERT_TRUE(receiver.takeReboot(2500));
+    TEST_ASSERT_FALSE(receiver.rebootPending());
     TEST_ASSERT_FALSE(receiver.takeReboot(2501));
     TEST_ASSERT_FALSE(receiver.takeReboot(9999));
 

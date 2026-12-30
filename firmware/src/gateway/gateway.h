@@ -20,10 +20,12 @@ void gatewayOnButtonShort();
 void gatewayOnButtonLong();
 size_t gatewayOnlineCount();
 bool gatewayOtaRequestInternal(uint8_t nodeId);
+bool gatewayOtaBusyInternal();
 
 }  // namespace ledhub
 
-// Вызывается из web_server.cpp (глобальное объявление в web_server.cpp).
+// Вызываются из web_server.cpp (глобальные объявления в web_server.cpp).
 bool gatewayOtaRequest(uint8_t nodeId);
+bool gatewayOtaBusy();
 
 #endif  // ROLE_GATEWAY

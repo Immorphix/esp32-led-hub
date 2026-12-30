@@ -22,6 +22,7 @@
 #include "web/web_query.h"
 
 bool gatewayOtaRequest(uint8_t nodeId);
+bool gatewayOtaBusy();
 
 namespace ledhub {
 namespace {
@@ -157,6 +158,9 @@ esp_err_t wsHandler(httpd_req_t* req) {
 esp_err_t otaUploadPost(httpd_req_t* req) {
     if (!headerTokenOk(req)) {
         return sendJsonError(req, "403 Forbidden", "bad token");
+    }
+    if (gatewayOtaBusy()) {
+        return sendJsonError(req, "409 Conflict", "ota busy");
     }
     constexpr int OTA_MAX_SIZE = 3500000;
     if (req->content_len <= 0) {
