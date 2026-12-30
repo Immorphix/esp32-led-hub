@@ -18,6 +18,7 @@
 #include "led/lednetwf.h"
 #include "net/espnow_link.h"
 #include "net/registry.h"
+#include "ota/node_ota.h"
 #include "proto/frame.h"
 #include "proto/serial_proto.h"
 
@@ -35,18 +36,84 @@ uint8_t g_selfId = 1;
 uint32_t g_lastStatusMs = 0;
 uint8_t g_masterMacCopy[6] = {};
 bool g_haveMaster = false;
-bool g_otaActive = false;
-esp_ota_handle_t g_otaHandle = 0;
-const esp_partition_t* g_otaPartition = nullptr;
-uint16_t g_otaNextSeq = 0;
-uint32_t g_otaWritten = 0;
-uint32_t g_otaRebootMs = 0;
-bool g_otaEndAcked = false;
-uint16_t g_otaEndSeq = 0;
-uint32_t g_otaExpectedSize = 0;
-uint8_t g_otaExpectedHash[32] = {};
-psa_hash_operation_t g_otaHash = PSA_HASH_OPERATION_INIT;
-bool g_otaHashReady = false;
+class EspOtaBackend : public NodeOtaBackend {
+public:
+    uint8_t begin(uint32_t size) override {
+        partition_ = esp_ota_get_next_update_partition(nullptr);
+        if (partition_ == nullptr) {
+            return 3;
+        }
+        if (esp_ota_begin(partition_, size, &handle_) != ESP_OK) {
+            handle_ = 0;
+            partition_ = nullptr;
+            return 4;
+        }
+        if (psa_crypto_init() != PSA_SUCCESS ||
+            psa_hash_setup(&hash_, PSA_ALG_SHA_256) != PSA_SUCCESS) {
+            esp_ota_abort(handle_);
+            handle_ = 0;
+            partition_ = nullptr;
+            return 5;
+        }
+        hashReady_ = true;
+        return 0;
+    }
+
+    bool write(const uint8_t* data, size_t len) override {
+        if (esp_ota_write(handle_, data, len) != ESP_OK) {
+            return false;
+        }
+        if (!hashReady_ || psa_hash_update(&hash_, data, len) != PSA_SUCCESS) {
+            return false;
+        }
+        return true;
+    }
+
+    uint8_t finish(const uint8_t expectedHash[32]) override {
+        uint8_t digest[32] = {};
+        size_t digestLen = 0;
+        const psa_status_t hashStatus =
+            psa_hash_finish(&hash_, digest, sizeof(digest), &digestLen);
+        hashReady_ = false;
+        if (hashStatus != PSA_SUCCESS || digestLen != sizeof(digest) ||
+            std::memcmp(digest, expectedHash, sizeof(digest)) != 0) {
+            return 6;
+        }
+        esp_err_t err = esp_ota_end(handle_);
+        handle_ = 0;
+        if (err != ESP_OK) {
+            partition_ = nullptr;
+            return 5;
+        }
+        err = esp_ota_set_boot_partition(partition_);
+        partition_ = nullptr;
+        if (err != ESP_OK) {
+            return 5;
+        }
+        return 0;
+    }
+
+    void abort() override {
+        if (handle_ != 0) {
+            esp_ota_abort(handle_);
+            handle_ = 0;
+        }
+        if (hashReady_) {
+            psa_hash_abort(&hash_);
+            hashReady_ = false;
+        }
+        partition_ = nullptr;
+    }
+
+private:
+    esp_ota_handle_t handle_ = 0;
+    const esp_partition_t* partition_ = nullptr;
+    psa_hash_operation_t hash_ = PSA_HASH_OPERATION_INIT;
+    bool hashReady_ = false;
+};
+
+EspOtaBackend g_otaBackend;
+NodeOtaReceiver g_otaReceiver(g_otaBackend);
 
 StripState& localState(int stripIndex) {
     return g_strips.state(stripIndex);
@@ -152,162 +219,6 @@ void sendOtaAck(const uint8_t mac[6], uint16_t seq, uint8_t status) {
     ack.len = 1;
     ack.payload[0] = status;
     g_link.send(mac, ack, false);
-}
-
-void abortNodeOta() {
-    if (g_otaActive && g_otaHandle != 0) {
-        esp_ota_abort(g_otaHandle);
-    }
-    if (g_otaHashReady) {
-        psa_hash_abort(&g_otaHash);
-        g_otaHashReady = false;
-    }
-    g_otaActive = false;
-    g_otaHandle = 0;
-    g_otaPartition = nullptr;
-    g_otaNextSeq = 0;
-    g_otaWritten = 0;
-    g_otaRebootMs = 0;
-    g_otaEndAcked = false;
-    g_otaEndSeq = 0;
-    g_otaExpectedSize = 0;
-    std::memset(g_otaExpectedHash, 0, sizeof(g_otaExpectedHash));
-}
-
-void handleNodeOta(const Frame& frame, const uint8_t mac[6]) {
-    if (!g_haveMaster || std::memcmp(mac, g_masterMacCopy, 6) != 0) {
-        return;
-    }
-    switch (frame.type) {
-        case MsgType::OtaBegin: {
-            abortNodeOta();
-            if (frame.len < sizeof(OtaBeginPayload)) {
-                sendOtaAck(mac, frame.seq, 2);
-                return;
-            }
-            OtaBeginPayload begin;
-            std::memcpy(&begin, frame.payload, sizeof(begin));
-            const uint32_t size = begin.size;
-            if (size == 0) {
-                sendOtaAck(mac, frame.seq, 2);
-                return;
-            }
-            g_otaPartition = esp_ota_get_next_update_partition(nullptr);
-            if (g_otaPartition == nullptr) {
-                sendOtaAck(mac, frame.seq, 3);
-                return;
-            }
-            if (esp_ota_begin(g_otaPartition, size, &g_otaHandle) != ESP_OK) {
-                g_otaHandle = 0;
-                g_otaPartition = nullptr;
-                sendOtaAck(mac, frame.seq, 4);
-                return;
-            }
-            if (psa_crypto_init() != PSA_SUCCESS ||
-                psa_hash_setup(&g_otaHash, PSA_ALG_SHA_256) != PSA_SUCCESS) {
-                esp_ota_abort(g_otaHandle);
-                g_otaHandle = 0;
-                g_otaPartition = nullptr;
-                sendOtaAck(mac, frame.seq, 5);
-                return;
-            }
-            g_otaExpectedSize = size;
-            std::memcpy(g_otaExpectedHash, begin.sha256, sizeof(g_otaExpectedHash));
-            g_otaHashReady = true;
-            g_otaActive = true;
-            g_otaNextSeq = static_cast<uint16_t>(frame.seq + 1);
-            g_otaWritten = 0;
-            g_otaRebootMs = 0;
-            sendOtaAck(mac, frame.seq, 0);
-            break;
-        }
-        case MsgType::OtaData: {
-            if (!g_otaActive) {
-                sendOtaAck(mac, frame.seq, 1);
-                return;
-            }
-            if (frame.seq != g_otaNextSeq) {
-                // Повтор кадра, ACK на который потерялся: не писать повторно.
-                if (g_otaWritten > 0 &&
-                    frame.seq == static_cast<uint16_t>(g_otaNextSeq - 1)) {
-                    sendOtaAck(mac, frame.seq, 0);
-                    return;
-                }
-                sendOtaAck(mac, frame.seq, 2);
-                return;
-            }
-            if (frame.len == 0 || frame.len > FRAME_MAX_PAYLOAD) {
-                sendOtaAck(mac, frame.seq, 2);
-                return;
-            }
-            if (esp_ota_write(g_otaHandle, frame.payload, frame.len) != ESP_OK) {
-                abortNodeOta();
-                sendOtaAck(mac, frame.seq, 5);
-                return;
-            }
-            if (g_otaHashReady &&
-                psa_hash_update(&g_otaHash, frame.payload, frame.len) != PSA_SUCCESS) {
-                abortNodeOta();
-                sendOtaAck(mac, frame.seq, 5);
-                return;
-            }
-            g_otaWritten += frame.len;
-            ++g_otaNextSeq;
-            sendOtaAck(mac, frame.seq, 0);
-            break;
-        }
-        case MsgType::OtaEnd: {
-            if (!g_otaActive) {
-                // Повтор OtaEnd после принятого образа: подтвердить ещё раз.
-                if (g_otaEndAcked && frame.seq == g_otaEndSeq) {
-                    sendOtaAck(mac, frame.seq, 0);
-                    return;
-                }
-                sendOtaAck(mac, frame.seq, 1);
-                return;
-            }
-            if (!g_otaHashReady || g_otaWritten != g_otaExpectedSize) {
-                abortNodeOta();
-                sendOtaAck(mac, frame.seq, 6);
-                return;
-            }
-            uint8_t digest[32] = {};
-            size_t digestLen = 0;
-            const psa_status_t hashStatus =
-                psa_hash_finish(&g_otaHash, digest, sizeof(digest), &digestLen);
-            g_otaHashReady = false;
-            if (hashStatus != PSA_SUCCESS || digestLen != sizeof(digest) ||
-                std::memcmp(digest, g_otaExpectedHash, sizeof(digest)) != 0) {
-                abortNodeOta();
-                sendOtaAck(mac, frame.seq, 6);
-                return;
-            }
-            esp_err_t err = esp_ota_end(g_otaHandle);
-            g_otaHandle = 0;
-            if (err != ESP_OK) {
-                g_otaActive = false;
-                g_otaPartition = nullptr;
-                sendOtaAck(mac, frame.seq, 5);
-                return;
-            }
-            err = esp_ota_set_boot_partition(g_otaPartition);
-            g_otaActive = false;
-            g_otaPartition = nullptr;
-            if (err != ESP_OK) {
-                sendOtaAck(mac, frame.seq, 5);
-                return;
-            }
-            g_otaEndAcked = true;
-            g_otaEndSeq = frame.seq;
-            sendOtaAck(mac, frame.seq, 0);
-            Serial.printf("[OTA] image accepted (%lu bytes), rebooting\n",
-                          static_cast<unsigned long>(g_otaWritten));
-            g_otaRebootMs = millis() + 1500;
-            break;
-        }
-        default:
-            break;
-    }
 }
 
 void sendAck(const uint8_t mac[6], uint16_t seq) {
@@ -494,9 +405,21 @@ bool nodeHandleFrame(const Frame& frame, const uint8_t mac[6], int8_t rssi) {
         }
         return true;
     }
-    if (frame.type == MsgType::OtaBegin || frame.type == MsgType::OtaData ||
-        frame.type == MsgType::OtaEnd) {
-        handleNodeOta(frame, mac);
+    if (frame.type == MsgType::OtaBegin) {
+        sendOtaAck(mac, frame.seq, g_otaReceiver.handleBegin(frame, millis()));
+        return true;
+    }
+    if (frame.type == MsgType::OtaData) {
+        sendOtaAck(mac, frame.seq, g_otaReceiver.handleData(frame));
+        return true;
+    }
+    if (frame.type == MsgType::OtaEnd) {
+        const NodeOtaReceiver::EndResult res = g_otaReceiver.handleEnd(frame, millis());
+        sendOtaAck(mac, frame.seq, res.status);
+        if (res.accepted) {
+            Serial.printf("[OTA] image accepted (%lu bytes), rebooting\n",
+                          static_cast<unsigned long>(g_otaReceiver.written()));
+        }
         return true;
     }
     if (frame.type == MsgType::SetStripMac && frame.len >= sizeof(SetMacPayload)) {
@@ -589,8 +512,7 @@ void nodeSetup() {
 }
 
 void nodeLoopStart() {
-    if (g_otaRebootMs != 0 && static_cast<int32_t>(millis() - g_otaRebootMs) >= 0) {
-        g_otaRebootMs = 0;
+    if (g_otaReceiver.takeReboot(millis())) {
         ESP.restart();
     }
     if (g_haveMaster && millis() - g_lastMasterMs > NODE_TIMEOUT_MS) {

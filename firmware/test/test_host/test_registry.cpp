@@ -8,30 +8,14 @@
 
 using namespace ledhub;
 
-// Минимальные заглушки транспорта: registry.cpp вызывает только send/broadcast.
+// Заглушки транспорта EspNowLink живут в src/net/espnow_link_stub.cpp (UNIT_TEST).
 namespace ledhub {
 
-int g_testSendCount = 0;
-int g_testBroadcastCount = 0;
-Frame g_testLastSent;
-Frame g_testLastBroadcast;
-uint8_t g_testLastMac[6] = {};
-
-bool EspNowLink::send(const uint8_t mac[6], const Frame& frame, bool wantAck) {
-    (void)wantAck;
-    ++g_testSendCount;
-    g_testLastSent = frame;
-    if (mac != nullptr) {
-        std::memcpy(g_testLastMac, mac, 6);
-    }
-    return true;
-}
-
-bool EspNowLink::broadcast(const Frame& frame) {
-    ++g_testBroadcastCount;
-    g_testLastBroadcast = frame;
-    return true;
-}
+extern int g_testSendCount;
+extern int g_testBroadcastCount;
+extern Frame g_testLastSent;
+extern Frame g_testLastBroadcast;
+extern uint8_t g_testLastMac[6];
 
 }  // namespace ledhub
 

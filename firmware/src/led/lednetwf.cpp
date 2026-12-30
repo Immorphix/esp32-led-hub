@@ -16,6 +16,7 @@
 #include <string>
 
 #include "../config.h"
+#include "lednetwf_proto.h"
 
 namespace ledhub {
 namespace {
@@ -99,40 +100,19 @@ SemaphoreHandle_t g_foundMux = nullptr;
 // ==================== MAC-АДРЕСА ====================
 
 uint8_t hexDigit(char c) {
-    if (c >= '0' && c <= '9') return (uint8_t)(c - '0');
-    if (c >= 'a' && c <= 'f') return (uint8_t)(c - 'a' + 10);
-    if (c >= 'A' && c <= 'F') return (uint8_t)(c - 'A' + 10);
-    return 0;
+    return lednetwf_proto::hex_digit(c);
 }
 
-// Формат строго "AA:BB:CC:DD:EE:FF" (как isValidMac в .ino).
 bool isValidMac(const char* s) {
-    if (s == nullptr || strlen(s) != 17) return false;
-    for (int i = 0; i < 17; i++) {
-        if (i % 3 == 2) {
-            if (s[i] != ':') return false;
-        } else if (!std::isxdigit((unsigned char)s[i])) {
-            return false;
-        }
-    }
-    return true;
+    return lednetwf_proto::is_valid_mac(s);
 }
 
-// Приведение к нижнему регистру (как normalizeMac в .ino).
 void normalizeMac(const char* in, char out[18]) {
-    for (int i = 0; i < 17 && in[i]; i++) {
-        char c = in[i];
-        out[i] = (c >= 'A' && c <= 'F') ? (char)(c - 'A' + 'a') : c;
-    }
-    out[17] = 0;
+    lednetwf_proto::normalize_mac(in, out);
 }
 
-// Строка MAC -> байты в порядке NimBLE (val[0] = последний байт строки).
 void macToLe(const char* mac, uint8_t out[6]) {
-    for (int i = 0; i < 6; i++) {
-        const char* p = mac + (5 - i) * 3;
-        out[i] = (uint8_t)((hexDigit(p[0]) << 4) | hexDigit(p[1]));
-    }
+    (void)lednetwf_proto::mac_to_le(mac, out);
 }
 
 void resetFoundDevices() {
@@ -257,9 +237,7 @@ void loadState() {
 // ==================== ПАКЕТЫ LEDnetWF ====================
 
 uint8_t calcChecksum(const uint8_t* data, size_t len) {
-    uint16_t sum = 0;
-    for (size_t i = 0; i < len; i++) sum += data[i];
-    return (uint8_t)(sum & 0xFF);
+    return lednetwf_proto::checksum(data, len);
 }
 
 // Слот занят, если MAC не нулевой.
@@ -299,24 +277,12 @@ void markOffline(int idx) {
 bool sendPowerPacket(int idx, bool on) {
     if (!stripReady(idx)) return false;
 
-    if (g_altProtocol) {
-        uint8_t cmd[12] = {0x00, 0x01, 0x80, 0x00, 0x00, 0x04,
-                           0x05, 0x0B, 0x71, (uint8_t)(on ? 0x23 : 0x24),
-                           0x0F, 0x00};
-        cmd[11] = calcChecksum(&cmd[8], 3);
-        if (!g_writeChars[idx]->writeValue(cmd, sizeof(cmd), false)) {
-            markOffline(idx);
-            return false;
-        }
-    } else {
-        // Legacy-формат: 4 байта. В .ino из-за размера буфера здесь
-        // отправлялось 12 байт с неинициализированным хвостом; шлём длину формата.
-        uint8_t cmd[4] = {0x71, (uint8_t)(on ? 0x23 : 0x24), 0x0F, 0x00};
-        cmd[3] = calcChecksum(cmd, 3);
-        if (!g_writeChars[idx]->writeValue(cmd, sizeof(cmd), false)) {
-            markOffline(idx);
-            return false;
-        }
+    uint8_t cmd[12] = {};
+    const size_t len = lednetwf_proto::build_power_packet(on, g_altProtocol, cmd, sizeof(cmd));
+    if (len == 0) return false;
+    if (!g_writeChars[idx]->writeValue(cmd, len, false)) {
+        markOffline(idx);
+        return false;
     }
     return true;
 }
@@ -324,28 +290,19 @@ bool sendPowerPacket(int idx, bool on) {
 bool sendColorPacket(int idx, uint8_t r, uint8_t g, uint8_t b) {
     if (!stripReady(idx)) return false;
 
-    if (g_altProtocol) {
-        uint8_t cmd[16] = {0x00, 0x01, 0x80, 0x00, 0x00, 0x08, 0x09, 0x0B,
-                           0x31, r, g, b, 0x00, 0xF0, 0x0F, 0x00};
-        cmd[15] = calcChecksum(&cmd[8], 7);
-        if (!g_writeChars[idx]->writeValue(cmd, sizeof(cmd), false)) {
-            markOffline(idx);
-            return false;
-        }
-    } else {
-        uint8_t cmd[8] = {0x31, r, g, b, 0x00, 0xF0, 0x0F, 0x00};
-        cmd[7] = calcChecksum(cmd, 7);
-        if (!g_writeChars[idx]->writeValue(cmd, sizeof(cmd), false)) {
-            markOffline(idx);
-            return false;
-        }
+    uint8_t cmd[16] = {};
+    const size_t len = lednetwf_proto::build_color_packet(r, g, b, g_altProtocol, cmd, sizeof(cmd));
+    if (len == 0) return false;
+    if (!g_writeChars[idx]->writeValue(cmd, len, false)) {
+        markOffline(idx);
+        return false;
     }
     return true;
 }
 
 // Масштабирование канала яркостью в процентах (как scaleChannel в .ino).
 uint8_t scaleChannel(uint8_t value, uint8_t percent) {
-    return (uint8_t)((uint16_t)value * percent / 100);
+    return lednetwf_proto::scale_channel(value, percent);
 }
 
 void applyColor(int idx) {

@@ -19,16 +19,12 @@
 #include "config.h"
 #include "net/registry.h"
 #include "web/web_page.h"
+#include "web/web_query.h"
 
 bool gatewayOtaRequest(uint8_t nodeId);
 
 namespace ledhub {
 namespace {
-
-struct WebCommand {
-    uint8_t nodeId = 0;  // 0 = все online-узлы
-    CommandPayload cmd{};
-};
 
 NodeRegistry* g_registry = nullptr;
 CommandHandler g_handler = nullptr;
@@ -39,20 +35,6 @@ char g_statusJson[WEB_STATUS_JSON_MAX] = "{}";
 char g_readBuf[WEB_STATUS_JSON_MAX];
 char g_token[64] = {};
 const char TOKEN_PLACEHOLDER[] = "__LEDHUB_TOKEN__";
-
-bool parseLong(const char* text, long* out) {
-    if (text == nullptr || out == nullptr) {
-        return false;
-    }
-    char* end = nullptr;
-    errno = 0;
-    const long value = std::strtol(text, &end, 10);
-    if (end == text || *end != '\0' || errno == ERANGE) {
-        return false;
-    }
-    *out = value;
-    return true;
-}
 
 esp_err_t sendJsonError(httpd_req_t* req, const char* status, const char* error) {
     httpd_resp_set_status(req, status);
@@ -142,78 +124,12 @@ esp_err_t cmdGet(httpd_req_t* req) {
         return sendJsonError(req, "400 Bad Request", "query required");
     }
 
-    char value[64];
-
-    uint8_t nodeId = 0;
-    if (httpd_query_key_value(query, "node", value, sizeof(value)) != ESP_OK) {
-        return sendJsonError(req, "400 Bad Request", "node required");
-    }
-    if (std::strcmp(value, "all") != 0) {
-        long id = 0;
-        if (!parseLong(value, &id) || id < 1 || id > ESPNOW_MAX_NODES) {
-            return sendJsonError(req, "400 Bad Request", "node 1..8|all");
-        }
-        nodeId = static_cast<uint8_t>(id);
+    const WebQueryResult result = parse_cmd_query(query);
+    if (!result.ok) {
+        return sendJsonError(req, "400 Bad Request", result.error);
     }
 
-    uint8_t strip = 0;
-    if (httpd_query_key_value(query, "strip", value, sizeof(value)) == ESP_OK) {
-        long parsed = 0;
-        if (!parseLong(value, &parsed) || parsed < 0 || parsed > STRIP_COUNT) {
-            char err[24];
-            std::snprintf(err, sizeof(err), "strip 0..%d", STRIP_COUNT);
-            return sendJsonError(req, "400 Bad Request", err);
-        }
-        strip = static_cast<uint8_t>(parsed);
-    }
-
-    if (httpd_query_key_value(query, "action", value, sizeof(value)) != ESP_OK) {
-        return sendJsonError(req, "400 Bad Request", "action required");
-    }
-
-    CommandPayload cmd;
-    cmd.strip = strip;
-    if (std::strcmp(value, "on") == 0) {
-        cmd.kind = CmdKind::Power;
-        cmd.arg = 1;
-    } else if (std::strcmp(value, "off") == 0) {
-        cmd.kind = CmdKind::Power;
-        cmd.arg = 0;
-    } else if (std::strcmp(value, "bri") == 0) {
-        if (httpd_query_key_value(query, "value", value, sizeof(value)) != ESP_OK) {
-            return sendJsonError(req, "400 Bad Request", "value required");
-        }
-        long level = 0;
-        if (!parseLong(value, &level)) {
-            return sendJsonError(req, "400 Bad Request", "value 0..100");
-        }
-        if (level < 0) level = 0;
-        if (level > 100) level = 100;
-        cmd.kind = CmdKind::Bright;
-        cmd.a = static_cast<uint8_t>(level);
-    } else if (std::strcmp(value, "rgb") == 0) {
-        cmd.kind = CmdKind::Rgb;
-        int channels[3] = {0, 0, 0};
-        const char* keys[3] = {"r", "g", "b"};
-        for (int i = 0; i < 3; ++i) {
-            if (httpd_query_key_value(query, keys[i], value, sizeof(value)) == ESP_OK) {
-                long channel = 0;
-                if (!parseLong(value, &channel)) {
-                    return sendJsonError(req, "400 Bad Request", "r/g/b 0..255");
-                }
-                if (channel < 0) channel = 0;
-                if (channel > 255) channel = 255;
-                channels[i] = static_cast<int>(channel);
-            }
-        }
-        cmd.a = static_cast<uint8_t>(channels[0]);
-        cmd.b = static_cast<uint8_t>(channels[1]);
-        cmd.c = static_cast<uint8_t>(channels[2]);
-    } else {
-        return sendJsonError(req, "400 Bad Request", "action on|off|bri|rgb");
-    }
-
-    const WebCommand item{nodeId, cmd};
+    const WebCommand item = result.command;
     if (g_queue == nullptr || xQueueSend(g_queue, &item, 0) != pdTRUE) {
         return sendJsonError(req, "503 Service Unavailable", "busy");
     }
@@ -310,7 +226,7 @@ esp_err_t otaStartPost(httpd_req_t* req) {
         return sendJsonError(req, "400 Bad Request", "node required");
     }
     long id = 0;
-    if (!parseLong(value, &id) || id < 1 || id > ESPNOW_MAX_NODES) {
+    if (!parse_long(value, &id) || id < 1 || id > ESPNOW_MAX_NODES) {
         return sendJsonError(req, "400 Bad Request", "node 1..8");
     }
     if (!gatewayOtaRequest(static_cast<uint8_t>(id))) {
