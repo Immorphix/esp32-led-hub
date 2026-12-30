@@ -559,6 +559,7 @@ size_t nodeOnlineCount() {
 }
 
 void nodeSetup() {
+    Serial.printf("[ESPNOW] encrypt=%s\n", g_espNowKey[0] != '\0' ? "on" : "off");
     // Узел никогда не подключается к роутеру. Стираем STA-креды, оставшиеся
     // от gateway-прошивки: иначе автоподключение уводит радио с канала ESP-NOW.
     // Пустая STA-конфигурация должна попасть в NVS, поэтому на время очистки

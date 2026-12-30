@@ -749,6 +749,7 @@ void gatewaySetup() {
         }
     }
     loadWebSecrets();
+    Serial.printf("[ESPNOW] encrypt=%s\n", g_espNowKey[0] != '\0' ? "on" : "off");
 
     WiFi.mode(WIFI_AP_STA);
     ensureAp();

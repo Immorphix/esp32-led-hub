@@ -210,7 +210,6 @@ void setup() {
         Serial.println("[ERR] inbox queue create failed");
     }
     g_link.setHandler(enqueueFrame);
-    Serial.printf("[ESPNOW] encrypt=%s\n", g_espNowKey[0] != '\0' ? "on" : "off");
 
 #ifdef ROLE_GATEWAY
     gatewaySetup();
