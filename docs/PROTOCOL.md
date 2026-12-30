@@ -452,16 +452,15 @@ scan
 
 ## 6. Как проверяется контракт
 
-Host-тесты (без Arduino/ESP-IDF, платформа `native`): `firmware/test/test_host/`.
+Host-тесты (без Arduino/ESP-IDF, платформа `native`): `firmware/test/test_*/` (5 сьютов, 90 тестов).
 
-| Файл | Что проверяет |
+| Файл/сьют | Что проверяет |
 |---|---|
-| `test_frame.cpp` | CRC16-CCITT (`0x29B1`), encode/decode roundtrip, обрезка, bad CRC, неверная версия, `read_command_payload`/`make_command`. |
-| `test_serial_proto.cpp` | Парсинг текстовых команд UART (в т.ч. регистр, маршрутизация `node`/strip, wifi/web quoting/trim, espnow key). |
-| `test_status_json.cpp` | Формирование JSON статуса шлюза (`nodes[]`, совместимый `strips[]`, поля/обрезка). |
-| `test_registry.cpp` | Реестр узлов/обработка кадров на уровне registry. |
-| `test_main.cpp` | Точка входа test suite. |
-| `test_suite.h` | Общие декларации тестов. |
+| `test_host/` (`test_frame.cpp`, `test_serial_proto.cpp`, `test_status_json.cpp`, `test_registry.cpp`) | CRC16-CCITT (`0x29B1`), encode/decode, парсинг UART-команд (регистр, `node`/strip, wifi/web trim, espnow key), JSON статуса (`nodes[]` + `strips[]`), реестр узлов (HELLO/Status, seq-wrap, таймауты). |
+| `test_ota/` | Чистые OTA state machine: отправитель шлюза (ACK/ретраи/прогресс/таймаут) и приёмник узла (seq, дубликаты, размер/hash, reboot-window). |
+| `test_wifi_pass/` | Формат и крипто Wi-Fi blob (`wifi_pass_core`): roundtrip, теги, версия, hex, границы. |
+| `test_web_query/` | Разбор query `/api/cmd` (`parse_cmd_query`): действия, ошибки, приоритеты, clamp. |
+| `test_lednetwf/` | Пакеты LEDnetWF (power/color alt/legacy), checksum, scale, MAC-хелперы. |
 
 Конфигурация: `firmware/platformio.ini`, env `[env:native]` (`platform = native`, `test_build_src = yes`).
 

@@ -10,20 +10,28 @@ PlatformIO собирает две роли из одного дерева: `gat
 | `app/common.{h,cpp}` | Общие объекты (`g_link`, `g_registry`, `g_prefs`, `g_seq`, `g_baud`, `g_espNowKey`) и помощники (`isValidEspNowKey`, `generateEspNowKey`, `clampBright`). |
 | `gateway/gateway.{h,cpp}` | Роль шлюза: Wi-Fi AP/STA, веб-секреты и веб-мастер, маршрутизация команд, gateway-serial, OTA узлов, сохранение MAC узлов. |
 | `node/node.{h,cpp}` | Роль узла: BLE-ленты (`LedNetWf`), `applyLocal`, node-serial, приём OTA, скан каналов, статус мастеру. |
-| `security/wifi_pass.{h,cpp}` | Шифрование Wi-Fi пароля в NVS: SHA-256-CTR + тег, ключ из MAC платы. |
+| `security/wifi_pass.{h,cpp}`, `wifi_pass_core.{h,cpp}` | Шифрование Wi-Fi пароля в NVS: SHA-256-CTR + тег, ключ из MAC платы. `wifi_pass_core` — чистый C++ с инъекцией платформы (MAC/random/SHA-256), `wifi_pass` — Arduino-обёртка. |
+| `ota/gateway_ota.{h,cpp}`, `ota/node_ota.{h,cpp}` | Чистые state machine OTA: отправитель шлюза (OtaBlockSource/OtaTransport, ACK/ретраи/прогресс) и приёмник узла (NodeOtaBackend: seq/дубликаты/hash/reboot-window); адаптеры SPIFFS/ESP-NOW и esp_ota/PSA — в gateway.cpp/node.cpp. |
 | `proto/frame.{h,cpp}` | ESP-NOW кадры: заголовок, payload, CRC16-CCITT, размеры структур (`static_assert`). |
 | `proto/serial_proto.{h,cpp}` | Чистый парсер текстовых команд UART (без Arduino/ESP-NOW зависимостей). |
 | `proto/status_json.{h,cpp}` | Агрегированный JSON статуса шлюза (`nodes[]` + совместимый `strips[]`). |
 | `net/espnow_link.{h,cpp}` | ESP-NOW транспорт: отправка, ACK/ретраи, приём. |
 | `net/registry.{h,cpp}` | Таблица узлов: HELLO/HELLO_ACK/Status, дедуп seq с wrap, таймауты; без Arduino-зависимостей, время передаётся параметром `nowMs`. |
-| `led/lednetwf.{h,cpp}` | BLE-протокол лент LEDnetWF (только узел). |
-| `web/web_server.{h,cpp}`, `web/web_page.h` | HTTP/WebSocket/OTA веб-мастер (только шлюз). |
+| `led/lednetwf.{h,cpp}`, `led/lednetwf_proto.{h,cpp}` | BLE-протокол лент LEDnetWF (только узел); `lednetwf_proto` — чистые пакеты/checksum/MAC-хелперы. |
+| `web/web_server.{h,cpp}`, `web/web_query.{h,cpp}`, `web/web_page.h` | HTTP/WebSocket/OTA веб-мастер (только шлюз); `web_query` — чистый разбор query `/api/cmd` (`parse_cmd_query`, `parse_long`). |
 
 Поток данных: UART команда → `parse_serial_line()` → `gatewayHandleSerial()`/`nodeHandleSerial()`. У шлюза команда превращается в ESP-NOW кадр (`make_command`, ACK + ретраи) и уходит узлу(ам); узел применяет её (`applyLocal`) и шлёт `Status` обратно. Входящие кадры обеих ролей складываются в очередь (`enqueueFrame`) и разбираются в `loop()` через `gatewayHandleFrame()`/`nodeHandleFrame()`.
 
 ## Host-тесты прошивки
 
-`firmware/test/test_host/` — Unity-тесты на `[env:native]` (PlatformIO), собирают только чистые модули: `proto/frame.cpp`, `proto/serial_proto.cpp`, `proto/status_json.cpp`, `net/registry.cpp`. Покрыты CRC/кадры, парсер всех текстовых команд (включая пробелы в SSID/пароле), JSON статуса (включая обрезку буфера), registry (HELLO/HELLO_ACK/Status, seq-wrap, таймауты, заполнение таблицы).
+`firmware/test/` — пять Unity-сьютов на `[env:native]` (PlatformIO), собирают только чистые модули:
+- `test_host/` — `proto/frame.cpp`, `proto/serial_proto.cpp`, `proto/status_json.cpp`, `net/registry.cpp` (+ заглушка `net/espnow_link_stub.cpp`): CRC/кадры, парсер UART-команд (включая пробелы в SSID/пароле), JSON статуса, registry (HELLO/HELLO_ACK/Status, seq-wrap, таймауты);
+- `test_ota/` — `ota/gateway_ota.cpp`, `ota/node_ota.cpp`: передача/ретраи/дубликаты ACK/прогресс, OTA-приёмник (seq, дубликаты, hash/size, reboot-window);
+- `test_wifi_pass/` — `security/wifi_pass_core.cpp` (fake Platform): формат blob, roundtrip, теги, hex, границы;
+- `test_web_query/` — `web/web_query.cpp`: все действия/ошибки/приоритеты/clamp разбора `/api/cmd`;
+- `test_lednetwf/` — `led/lednetwf_proto.cpp`: точные пакеты power/color alt/legacy, checksum, scale, MAC.
+
+Всего 90 тестов.
 
 ```powershell
 cd firmware

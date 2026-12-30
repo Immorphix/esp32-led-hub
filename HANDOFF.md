@@ -41,7 +41,7 @@
 ## Прошивка (`firmware/src`)
 
 - **Структура (после рефакторинга 30.12.2026):** `main.cpp` (~210 строк: Arduino `setup/loop`, очередь ESP-NOW, UART-буфер, кнопка, LED); `app/common.*` (общие `g_link/g_registry/g_prefs/g_seq/g_baud/g_espNowKey`, помощники); `gateway/gateway.*` (Wi-Fi AP/STA, web-секреты/маршрутизация/gateway-serial/OTA узлов); `node/node.*` (BLE-ленты, applyLocal, node-serial/OTA, скан каналов); `security/wifi_pass.*` (шифрование Wi-Fi пароля в NVS); `proto/frame.*`, `proto/serial_proto.*` (чистый парсер), `proto/status_json.*`; `net/espnow_link.*`, `net/registry.*` (без Arduino, `nowMs` параметром); `led/lednetwf.*`, `web/web_server.*`. Подробнее — `docs/ARCHITECTURE.md`, протоколы — `docs/PROTOCOL.md`.
-- **Host-тесты прошивки:** `firmware/test/test_host/` (Unity, `pio test -e native`, 22 теста: frame/CRC, serial parser, status_json, registry). Нужен системный g++ (WSL/Ubuntu/CI; на Windows — MSYS2). В CI job `firmware`: native-тесты + `pio run -e gateway` + `pio run -e node` (кэш `~/.platformio`).
+- **Host-тесты прошивки:** `firmware/test/` (Unity, `pio test -e native`, **90 тестов** в 5 сьютах: `test_host` — frame/CRC, serial parser, status_json, registry; `test_ota` — OTA-отправитель/приёмник; `test_wifi_pass` — шифрование пароля; `test_web_query` — разбор `/api/cmd`; `test_lednetwf` — пакеты/checksum/MAC). Чистые модули: `ota/*`, `security/wifi_pass_core.*`, `web/web_query.*`, `led/lednetwf_proto.*`; заглушка транспорта `net/espnow_link_stub.cpp` (только `UNIT_TEST`). Нужен системный g++ (WSL/Ubuntu/CI; на Windows — MSYS2). В CI job `firmware`: native-тесты + `pio run -e gateway` + `pio run -e node` (кэш `~/.platformio`).
 - PlatformIO pioarduino `61.04.00` (Arduino core 4.0.0 / IDF 6.1), NimBLE 2.6,
   `partitions_16mb.csv`; env `gateway` (USB+SoftAP+ESP-NOW+HTTP, без BLE) и
   `node` (BLE-ленты+ESP-NOW, без web); общие настройки ESP32 — в каждом env, чтобы `[env:native]` их не наследовал.
@@ -126,7 +126,7 @@
   DLL), `build_exe.bat`; модель внешняя. Тесты — **705 зелёных** (pytest),
   включая offscreen Qt, вкладку устройств, трей, блокировку второго экземпляра,
   выбор реальных лент для встроенных Night/PIR и пробелы в SSID/пароле;
-  плюс **22 host-теста прошивки** (`pio test -e native`).
+  плюс **90 host-тестов прошивки** (`pio test -e native`).
   В `.github/workflows/ci.yml`: job `pytest` (windows-latest / Python 3.12) и job `firmware`
   (ubuntu-latest: native-тесты, сборка gateway/node).
 - **Голос/все ленты:** при известных слотах `set_power/set_color/set_brightness`

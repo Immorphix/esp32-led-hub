@@ -349,12 +349,13 @@ firmware/src/           прошивка gateway/node (PlatformIO)
   app/                  общие объекты и помощники (common.h/cpp)
   gateway/              роль шлюза: Wi-Fi AP/STA, веб-мастер, маршрутизация, OTA узлов
   node/                 роль узла: BLE-ленты, applyLocal, node-OTA, скан каналов
-  security/             шифрование Wi-Fi пароля в NVS (wifi_pass)
+  security/             шифрование Wi-Fi пароля в NVS (wifi_pass + чистый wifi_pass_core)
+  ota/                  чистые OTA state machine (gateway_ota, node_ota)
   proto/                frame (ESP-NOW кадры/CRC), serial_proto (парсер UART), status_json
   net/                  espnow_link, registry (таблица узлов, seq/таймауты)
-  led/                  lednetwf (BLE-ленты, только узел)
-  web/                  web_server, web_page (только шлюз)
-firmware/test/test_host/ host-тесты прошивки (Unity, env:native; 22 теста)
+  led/                  lednetwf + lednetwf_proto (BLE-ленты/пакеты, только узел)
+  web/                  web_server, web_query, web_page (только шлюз)
+firmware/test/test_*/   host-тесты прошивки (Unity, env:native; 5 сьютов, 90 тестов)
 docs/                   PROTOCOL.md, ARCHITECTURE.md, DEVELOPER.md, HISTORY.md, SPEECH_MODELS.md, SIGNING.md
 packaging/              тексты архивов (README_START, README_FLASH, THIRD_PARTY_NOTICES)
 tools/                  provision.py, set_wifi.py, download_vosk_model.py, make_release.py, verify_release.py, gen_protocol_manifest.py
